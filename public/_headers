@@ -1,0 +1,10 @@
+# Cloudflare Pages reads this file; other hosts ignore it. no-transform keeps Cloudflare from adding its own script to
+# the page, which LABVERSE checks byte for byte. It also turns compression off, so it stands on the page alone and
+# never on scripts or the solver.
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/index.html
+  Cache-Control: public, max-age=0, must-revalidate, no-transform

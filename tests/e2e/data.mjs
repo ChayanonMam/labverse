@@ -1,0 +1,35 @@
+// The user's work: export and import, backup and restore on another device, recovery points, and coming from 1.0.0.
+import { existsSync, readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { launch, sleep } from './chrome.mjs';
+import { choose, inLab, ok, open, projects, test } from './kit.mjs';
+import { host } from './server.mjs';
+const OLD = process.argv[3] ?? '.toolchain/backup-1.0.0/dist', s = await host(existsSync(OLD) ? OLD : 'dist'), dir = mkdtempSync(join(tmpdir(), 'lv-files-')), b = await launch(), c = await launch();
+const saveTo = (x) => x.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir, eventsEnabled: true });
+const newest = async (ext) => { for (let i = 0; i < 100; i++) { const f = readdirSync(dir).filter((x) => x.endsWith(ext)); if (f.length) return join(dir, f[0]); await sleep(100); } throw new Error(`no ${ext} file was saved`); };
+await test(async () => {
+  await saveTo(b); await saveTo(c); let p = await open(b, s.url), id;
+  if (existsSync(OLD)) { // a project made by the version people have today
+    await p.click('เข้าห้องแล็บ'); await p.until('!!document.querySelector(".dock")', 40000); await p.click('สมุดบันทึก'); await p.until('!!document.querySelector(".panel textarea")'); await p.eval('(() => { const t = document.querySelector(".panel textarea"); t.focus(); })()'); await p.send('Input.insertText', { text: 'จดไว้ตั้งแต่รุ่น 1.0.0' }); await sleep(1800); const was = await projects(p); id = was[0].id;
+    ok('1.0.0 saved the note', was[0].notes === 'จดไว้ตั้งแต่รุ่น 1.0.0', JSON.stringify(was[0].notes)); await p.eval('navigator.serviceWorker.ready.then(() => 1)'); await sleep(1500); s.dir = 'dist';
+    await p.eval('location.hash = "#/settings"'); await p.eval('navigator.serviceWorker.getRegistration().then((r) => r.update()).then(() => 1)'); await p.until('navigator.serviceWorker.getRegistration().then((r) => !!r.waiting)', 30000, 'the new version waiting beside 1.0.0');
+    // the button of 1.0.0 itself
+    await p.click('ตรวจสอบอัปเดต').catch(() => {}); const labels = await p.eval('[...document.querySelectorAll("button")].map((b) => b.innerText.trim()).filter(Boolean).join("|")'); const btn = labels.split('|').find((x) => /อัปเดต|ติดตั้ง|เปิดใหม่/.test(x) && x !== 'ตรวจสอบอัปเดต'); await p.click(btn);
+    await p.until('caches.keys().then((k) => k.some((x) => x.includes("core-")) && !k.some((x) => x.startsWith("workbox")))', 30000, 'the change from 1.0.0'); ok('1.0.0 changes over with its own update button', true, btn); await p.close(); p = await open(b, s.url);
+    await p.until('document.body.innerText.includes("ดาวน์โหลด")'); ok('projects of 1.0.0 are still there', (await projects(p)).some((x) => x.id === id && x.notes === 'จดไว้ตั้งแต่รุ่น 1.0.0')); await p.eval(`location.hash = "#/lab/${id}"`); await p.click('ดาวน์โหลดแล็บ', '.labcard button'); await inLab(p); ok('a 1.0.0 project opens in the lab module', (await p.eval('lab.store.getState().project.notes')) === 'จดไว้ตั้งแต่รุ่น 1.0.0');
+  } else { await p.click('ดาวน์โหลดและเข้าแล็บ'); await inLab(p); id = await p.eval('lab.store.getState().project.id'); }
+  await p.eval('(async () => { const s = lab.store.getState(); s.edit((b) => { b.trainer.power = true; b.scope.power = true; }); s.patch((q) => { q.name = "งานสำรอง"; q.notes = "ข้อความเดิม"; }); await lab.ses.shot("bench"); await lab.ses.save(); })()'); const bench = await p.eval('JSON.stringify(lab.store.getState().project.bench)');
+  await p.eval('location.hash = "#/projects"'); await p.see('งานสำรอง'); await p.click('ส่งออกไฟล์'); const f = await newest('.labverse'), j = JSON.parse(readFileSync(f, 'utf8')); ok('an exported project carries circuit, notes, picture and netlist', j.format === 'labverse-project' && j.project.notes === 'ข้อความเดิม' && j.blobs.length >= 1 && typeof j.netlist === 'string', `${j.blobs.length} pictures, netlist ${j.netlist?.length} characters`);
+  await choose(p, f, () => p.click('นำเข้าโปรเจกต์')); await p.see('นำเข้า งานสำรอง แล้ว'); const two = await projects(p); ok('importing adds a copy and replaces nothing', two.length === 2 && two.filter((x) => x.name === 'งานสำรอง').length === 2);
+
+  await p.eval('location.hash = "#/settings"'); await p.click('สำรองทั้งหมด'); await p.see('สำรองแล้ว 2 โปรเจกต์'); const k = await newest('.labverse-backup');
+  const q = await open(c, s.url); await q.see('ห้องแล็บ'); await q.eval('location.hash = "#/settings"'); await choose(q, k, () => q.click('กู้คืนจากไฟล์')); await q.click('กู้คืน', 'dialog button'); await q.see('กู้คืนเสร็จแล้ว'); const there = await projects(q), one = there.find((x) => x.id === id);
+  ok('a backup restores on a device that never had the lab', there.length === 2 && one?.notes === 'ข้อความเดิม' && JSON.stringify(one.bench) === bench); const pics = await q.eval(`new Promise((ok) => { const r = indexedDB.open('labverse'); r.onsuccess = () => { const g = r.result.transaction('blobs').objectStore('blobs').getAll(); g.onsuccess = () => ok(g.result.filter((x) => x.project === '${id}').map((x) => x.data.size)); }; })`); ok('with its pictures', pics.length >= 1 && pics.every((x) => x > 500), pics.join());
+  await choose(q, k, () => q.click('กู้คืนจากไฟล์')); await q.click('กู้คืน', 'dialog button'); await q.see('มีอยู่แล้ว 2'); ok('restoring twice changes nothing', (await projects(q)).length === 2);
+  const cut = join(dir, 'cut.labverse-backup'), text = readFileSync(k, 'utf8').split('\n'); text[text.findIndex((l) => l.startsWith('{"t":"project"'))] = '{"t":"project","value":{"broken'; writeFileSync(cut, text.join('\n')); const d = await launch(); try { const r = await open(d, s.url); await r.see('ห้องแล็บ'); await r.eval('location.hash = "#/settings"'); await choose(r, cut, () => r.click('กู้คืนจากไฟล์')); await r.click('กู้คืน', 'dialog button'); await r.see('อ่านไม่ได้ 1'); ok('a damaged backup gives back everything else and says what is lost', (await projects(r)).length === 1); } finally { await d.close(); }
+
+  await p.eval(`location.hash = "#/lab/${id}"`); await inLab(p); await p.eval('lab.store.getState().patch((q) => { q.notes = "เขียนทับ"; }); lab.ses.save()'); await p.eval('location.hash = "#/projects"'); await p.see('งานสำรอง'); await p.eval(`[...document.querySelectorAll('.proj')].find((x) => x.querySelector('.shot') && ${JSON.stringify(id)} && x.innerText.includes('งานสำรอง')).querySelector('[title="ย้อนไปสภาพก่อนหน้า"]').click()`);
+  await p.until('document.querySelectorAll(".past button").length > 0'); await p.eval('document.querySelector(".past button").click()'); await p.see('กลับแล้ว'); ok('a project goes back to an earlier state', (await projects(p)).find((x) => x.id === id).notes === 'ข้อความเดิม');
+  ok('no errors in the page', !p.log.length && !q.log.length, [...p.log, ...q.log].join(' | ').slice(0, 400));
+}, () => [() => b.close(), () => c.close(), () => s.stop(), () => rmSync(dir, { recursive: true, force: true })]);

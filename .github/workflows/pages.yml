@@ -1,0 +1,46 @@
+# Tests, builds and publishes LABVERSE to GitHub Pages. Turn it on once under Settings > Pages > Source: GitHub Actions.
+name: Publish
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+concurrency:
+  group: pages
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npx vitest run
+      - id: pages
+        uses: actions/configure-pages@v6
+      # stops when a lab changed but kept the version number that is already online
+      - run: node tools/build.mjs --live "${{ steps.pages.outputs.base_url }}/"
+      - run: node tools/hosting-check.mjs dist
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

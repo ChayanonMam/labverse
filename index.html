@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<meta name="theme-color" content="#101418" />
+<meta name="description" content="ห้องปฏิบัติการวิศวกรรมเสมือนจริง ต่อวงจร วัดค่า และเห็นผลจากการคำนวณจริง" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="LABVERSE" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<link rel="manifest" href="./manifest.webmanifest" />
+<link rel="icon" type="image/png" href="./favicon.png" />
+<link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+<title>LABVERSE</title>
+<style>#rescue{font:16px/1.7 system-ui,sans-serif;color:#f2f4f5;padding:12vh 24px;max-width:520px;margin:auto}#rescue button{font:inherit;font-weight:600;margin:14px 10px 0 0;padding:11px 20px;border:0;border-radius:22px;background:#56d6e7;color:#0b2329}body{background:#101418;margin:0}</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+// A version that does not start must not lock anyone out. The app removes this counter as soon as it is on screen; when
+// it fails to do so three times in a row, the way back to the version before it is offered without needing the app.
+(function () {
+  var K = 'labverse.boot', n = 1; try { n = (+localStorage.getItem(K) || 0) + 1; localStorage.setItem(K, n); } catch (e) { return; }
+  if (n < 3) return; setTimeout(function () {
+    if (localStorage.getItem(K) === null) return; var r = document.getElementById('root');
+    r.innerHTML = '<div id="rescue"><b>LABVERSE เปิดไม่สำเร็จ</b><p>โปรเจกต์ของคุณยังอยู่ในเครื่อง ลองเปิดใหม่ หรือกลับไปใช้รุ่นก่อนหน้าที่ยังเก็บไว้</p><button id="again">เปิดใหม่</button><button id="older">ใช้รุ่นก่อนหน้า</button><p id="said"></p></div>';
+    document.getElementById('again').onclick = function () { location.reload(); };
+    document.getElementById('older').onclick = function () {
+      var w = navigator.serviceWorker && navigator.serviceWorker.controller, say = function (t) { document.getElementById('said').textContent = t; }; if (!w) { say('ไม่มีรุ่นก่อนหน้าในเครื่องนี้'); return; }
+      var c = new MessageChannel(); c.port1.onmessage = function (e) { if (e.data && e.data.ok) { localStorage.removeItem(K); location.reload(); } else say(e.data && e.data.message || 'กลับไปรุ่นก่อนหน้าไม่ได้'); }; w.postMessage({ type: 'rollback' }, [c.port2]);
+    };
+  }, 6000);
+})();
+</script>
+<script type="module" src="/src/main.tsx"></script>
+</body>
+</html>

@@ -1,0 +1,40 @@
+{
+  "format": "labverse-experiment",
+  "v": 1,
+  "id": "led-resistor",
+  "title": "จำกัดกระแสให้ LED",
+  "author": "ตัวอย่าง",
+  "minutes": 20,
+  "summary": "เลือกตัวต้านทานให้ LED สีแดงทำงานที่ประมาณ 9 mA",
+  "goals": ["คำนวณตัวต้านทานจำกัดกระแส", "วัดแรงดันคร่อมตัวต้านทานแล้วแปลงเป็นกระแส"],
+  "theory": ["LED มีแรงดันตกคร่อมค่อนข้างคงที่ กระแสจึงกำหนดด้วยตัวต้านทาน"],
+  "formulas": ["I = (5 − VF) / R"],
+  "safety": ["ห้ามต่อ LED กับ +5V โดยไม่มีตัวต้านทาน"],
+  "equipment": ["trainer", "meter"],
+  "need": [["resistor", 1, 330], ["led", 1, "red"]],
+  "circuits": {
+    "main": [
+      { "t": "resistor", "v": 330, "pins": ["m.p5", "X"] },
+      { "t": "led", "pins": ["X", "m.gnd"] }
+    ]
+  },
+  "steps": [
+    { "text": "ปิดเครื่อง ต่อ +5V → 330 Ω → LED → GND", "need": [{ "k": "is", "path": "trainer.power", "eq": false }, { "k": "net" }], "view": "top" },
+    { "text": "เปิดเครื่อง วัดแรงดันคร่อม 330 Ω ด้วยย่าน DC V 10 แล้วบันทึก", "hint": "สายแดงที่ +5V สายดำที่ขาแอโนดของ LED", "need": [{ "k": "is", "path": "trainer.power", "eq": true }, { "k": "on", "jack": "d.pos", "net": "m.p5" }, { "k": "on", "jack": "d.com", "net": "X" }, { "k": "row", "key": "vr" }] }
+  ],
+  "table": [
+    { "key": "vr", "label": "แรงดันคร่อม 330 Ω", "unit": "V", "theory": 3.1, "tol": 6, "formula": "5 − 1.9", "from": "meter", "how": { "at": ["m.p5", "X"], "stat": "mean" } }
+  ],
+  "verify": [
+    { "label": "ต่อวงจรถูกต้อง", "check": { "k": "net" } },
+    { "label": "กระแส LED อยู่ในช่วง 8 ถึง 10 mA", "weight": 2, "check": { "k": "sim", "run": [{ "set": { "trainer.power": true }, "settle": 0.02 }], "expect": [{ "step": 0, "at": ["m.p5", "X"], "stat": "mean", "min": 2.64, "max": 3.3 }] } }
+  ],
+  "stages": [
+    {
+      "parts": [["resistor", ["t0.10.a", "t0.14.a"], { "value": 330 }], ["led", ["t0.14.b", "t0.15.b"], { "variant": "red" }]],
+      "wires": [["m.p5", "t0.10.b"], ["t0.15.c", "m.gnd1"]],
+      "cables": [{ "kind": "testlead", "ends": ["d.pos", "t0.10.c"] }, { "kind": "testlead", "ends": ["d.com", "t0.14.c"] }],
+      "set": { "trainer.power": true, "meter.range": "DCV10" }
+    }
+  ]
+}

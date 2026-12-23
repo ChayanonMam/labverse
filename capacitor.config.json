@@ -1,0 +1,17 @@
+{
+  "appId": "app.labverse.lab",
+  "appName": "LABVERSE",
+  "webDir": "dist",
+  "backgroundColor": "#101418",
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "css",
+      "style": "DARK"
+    }
+  }
+}
