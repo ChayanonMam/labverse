@@ -4,6 +4,8 @@
 
 ## ใช้งาน
 
+**เปิดใช้ที่ https://chayanonmam.github.io/labverse/**
+
 LABVERSE เป็นเว็บแอป (PWA) ใช้บน Windows, Android, แท็บเล็ต, macOS และ iPadOS ผ่านเบราว์เซอร์ที่รองรับ WebGL2 และ WebAssembly ไม่ต้องมีตัวติดตั้ง
 
 1. เปิดเว็บ แล้วกดดาวน์โหลดแล็บ (ราว 1.6 MB) ครั้งเดียว
@@ -44,7 +46,7 @@ npm run dev
 | `npm run release` | เหมือน build และตรวจว่าแล็บที่เปลี่ยนมีเลขรุ่นใหม่ |
 | `npm run preview` | เปิด `dist/` ที่พอร์ต 4173 พร้อม Service Worker |
 | `npm test` | ชุดทดสอบทั้งหมด |
-| `node tests/e2e/<ชื่อ>.mjs` | ทดสอบใน Chrome จริง: `install`, `update`, `data`, `lab`, `sheet`, `pwa`, `perf` |
+| `node tests/e2e/<ชื่อ>.mjs` | ทดสอบใน Chrome จริง: `install`, `update`, `data`, `lab`, `sheet`, `pwa`, `perf`, `live` |
 | `npm run apk` | (ไม่บังคับ) สร้าง APK ที่ลงลายเซ็นใน `release/` |
 | `npm run engine:build` | คอมไพล์ ngspice ใหม่ (ไม่จำเป็นในการใช้งานปกติ) |
 
