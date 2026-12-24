@@ -5,7 +5,8 @@ import type { Control } from './device';
 import { tag } from './device';
 import { MAT, type V3, box, canvas, contactShadow, cyl, grain, label, merged, mesh, roundRect, texture, flatten } from './kit';
 
-export const BENCH = { x0: -88, x1: 92, z0: -36, z1: 38 };
+export { BENCH } from '../core/place';
+import { BENCH } from '../core/place';
 const FLOOR = -76;
 
 function laminate() {
@@ -48,9 +49,9 @@ export function makeRoom(open: (what: 'parts' | 'wires' | 'doc') => void): Room 
   const out = new THREE.MeshBasicMaterial({ map: view() }), al = MAT.painted('#b9bfc1');
   plane(460, 90, [-280, FLOOR + 45, 150], [0, Math.PI / 2, 0], wall); plane(460, 50, [-280, FLOOR + 265, 150], [0, Math.PI / 2, 0], wall);
   for (let i = 0; i < 4; i++) { plane(112, 150, [-284, FLOOR + 165, -22 + i * 115], [0, Math.PI / 2, 0], out); root.add(mesh(box(6, 152, 4, 0.5), al, [-279, FLOOR + 165, -80 + i * 115])); root.add(mesh(box(4, 4, 112, 0.5), al, [-279, FLOOR + 190, -22 + i * 115])); }
-  // ceiling lights
+  // ceiling lights, seen from below only: on a narrow screen the view stands above them
   const tube = new THREE.MeshBasicMaterial({ color: '#ffffff' });
-  for (const x of [-130, 20, 170]) for (const z of [20, 190]) { const o = new THREE.Mesh(new THREE.BoxGeometry(30, 2, 120), tube); o.position.set(x, FLOOR + 288, z); root.add(o); }
+  for (const x of [-130, 20, 170]) for (const z of [20, 190]) { const o = new THREE.Mesh(new THREE.PlaneGeometry(30, 120).rotateX(Math.PI / 2), tube); o.position.set(x, FLOOR + 287, z); root.add(o); }
   // other benches further back in the room
   const steel = MAT.painted('#5c6468'), top2 = MAT.gloss('#c4c8c6', 0.5);
   for (const [x, z] of [[-150, 190], [30, 190], [190, 190], [-150, 310], [30, 310]]) { root.add(mesh(box(150, 3, 70, 0.6), top2, [x, -1.5, z])); const legs: [THREE.BufferGeometry, V3][] = []; for (const a of [-70, 70]) for (const b of [-30, 30]) legs.push([new THREE.BoxGeometry(4, 72, 4), [x + a, -39, z + b]]); root.add(merged(legs, steel)); root.add(mesh(box(42, 20, 14, 0.8), MAT.painted('#cfd3d2'), [x - 20, 10, z - 22]), mesh(box(30, 16, 24, 0.8), MAT.painted('#2c3134'), [x + 30, 8, z - 8])); }

@@ -8,7 +8,7 @@ import { inLab, ok, open, projects, test } from './kit.mjs';
 const url = process.argv[2]; if (!url) throw new Error('address missing');
 const profile = mkdtempSync(join(tmpdir(), 'labverse-e2e-')), own = new URL(url).origin; let b = await launch({ profile });
 const divider = async (p) => {
-  await p.eval(`(() => { const s = lab.store.getState(); s.edit((b) => { b.trainer.power = true; const R = (id, a, c) => ({ id, type: 'resistor', value: 1000, tol: 1, pins: [a, c] }), W = (id, a, c) => ({ id, kind: 'jumper', color: '#c02a2a', ends: [{ at: a }, { at: c }] }); b.parts = [R('r1', 't1.5.a', 't1.10.a'), R('r2', 't1.10.b', 't1.15.b')]; b.cables = [W('w1', 'm.p5', 't1.5.c'), W('w2', 'm.gnd1', 't1.15.c')]; }); })()`);
+  await p.eval(`(() => { const s = lab.store.getState(); s.edit((b) => { for (const x of Object.values(b.place ?? {})) delete x.away; b.trainer.power = true; const R = (id, a, c) => ({ id, type: 'resistor', value: 1000, tol: 1, pins: [a, c] }), W = (id, a, c) => ({ id, kind: 'jumper', color: '#c02a2a', ends: [{ at: a }, { at: c }] }); b.parts = [R('r1', 't1.5.a', 't1.10.a'), R('r2', 't1.10.b', 't1.15.b')]; b.cables = [W('w1', 'm.p5', 't1.5.c'), W('w2', 'm.gnd1', 't1.15.c')]; }); })()`);
   await p.until('Math.abs(Math.abs(lab.sim.frame?.stats?.r2?.mean ?? 0) - 2.5) < 0.05', 20000, 'the divider'); return p.eval('lab.sim.frame.stats.r2.mean');
 };
 await test(async () => {

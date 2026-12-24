@@ -5,14 +5,14 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { rolldown } from 'rolldown';
 import { launch, sleep } from './chrome.mjs';
-import { choose, inLab, ok, open, projects, test } from './kit.mjs';
+import { choose, inLab, ok, open, projects, setUp, test } from './kit.mjs';
 import { host } from './server.mjs';
 const bundle = await rolldown({ input: 'virtual', platform: 'node', plugins: [{ name: 'v', resolveId: (i) => (i === 'virtual' ? '\0v' : null), load: (i) => (i === '\0v' ? `export { LIBRARY } from ${JSON.stringify(resolve('src/labs/electronics/exp/library.ts'))}; export { seedBench, finalStage } from ${JSON.stringify(resolve('src/labs/electronics/exp/format.ts'))};` : null) }] });
 const { LIBRARY, seedBench, finalStage } = await import('data:text/javascript;base64,' + Buffer.from((await bundle.generate({ format: 'esm' })).output[0].code).toString('base64'));
 const s = await host(process.argv[2] ?? 'dist'), dir = mkdtempSync(join(tmpdir(), 'lv-files-')), b = await launch(), J = JSON.stringify; let up = true;
 const saved = async (ext) => { for (let i = 0; i < 150; i++) { const f = readdirSync(dir).find((x) => x.endsWith(ext)); if (f) return join(dir, f); await sleep(100); } throw new Error(`no ${ext} was saved`); };
 await test(async () => {
-  await b.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir }); const p = await open(b, s.url), e = LIBRARY.find((x) => x.id === 'rc-filter'); await p.size(1440, 900); await p.click('ดาวน์โหลดและเข้าแล็บ'); await inLab(p); await p.click('เริ่มทดลอง').catch(() => {});
+  await b.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dir }); const p = await open(b, s.url), e = LIBRARY.find((x) => x.id === 'rc-filter'); await p.size(1440, 900); await p.click('ดาวน์โหลดและเข้าแล็บ'); await inLab(p); await setUp(p);
   const st = (x) => p.eval(`(() => { const p = lab.store.getState().project; return ${x}; })()`), bench = (n) => p.eval(`lab.store.getState().edit((b) => { Object.assign(b, ${J(seedBench(e.stages, n))}); })`);
   const start = async (how) => { await p.eval(`window.lab = null; location.hash = "#/experiments/${e.id}"`); await p.click(how); await inLab(p); };
   const record = async (key) => { const l = e.table.find((x) => x.key === key); for (let i = 0; i < 40 && !(await st(`p.rows.some((r) => r.key === '${key}')`)); i++) { await sleep(400); await p.eval(`(() => { const l = [...document.querySelectorAll('.line')].find((x) => x.innerText.includes(${J(l.label)})); [...(l?.querySelectorAll('button') ?? [])].find((x) => x.innerText.startsWith('บันทึก'))?.click(); })()`); await sleep(150); } const v = await st(`p.rows.find((r) => r.key === '${key}')?.value`); return { v, off: (100 * (v - l.theory)) / l.theory, tol: l.tol }; };

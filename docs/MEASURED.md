@@ -1,6 +1,6 @@
 # ค่าที่วัดได้จากชุดทดสอบ
 
-สร้างโดย `tools/measured.mjs` เมื่อ 2026-12-23 จากวงจรเฉลยของการทดลองทั้ง 20 เรื่อง
+สร้างโดย `tools/measured.mjs` เมื่อ 2026-12-24 จากวงจรเฉลยของการทดลองทั้ง 20 เรื่อง
 
 - **Solver** คือค่าที่ ngspice คำนวณได้ในวงจรจริงของแอป รวมผลโหลดของเครื่องมือที่ต่ออยู่
 - **เครื่องมือ** คือค่าที่อ่านจากมิเตอร์ สโคป หรือเครื่องนับในแอป รวมความละเอียดของหน้าจอและการสุ่มตัวอย่าง
@@ -16,7 +16,7 @@ Solver: ค่ากลาง 0.33 %, มากสุด 10.87 % จาก 40 �
 | มัลติมิเตอร์ | 5 | 2 mA ถึง 10 mA | 1.00 % (multimeter i1) | 0.00 % (multimeter i1) |
 | มัลติมิเตอร์ | 18 | 400 mV ถึง 9 V | 4.51 % (transistor-switch vbe) | 3.57 % (transistor-switch vbe) |
 | มัลติมิเตอร์ | 2 | 690 Ω ถึง 1 kΩ | – | 0.36 % (series-parallel rp) |
-| สโคป DSO4104B | 2 | 30 % ถึง 53.8 % | 0.53 % (timer-555 duty) | 0.65 % (timer-555 duty) |
+| สโคป DSO4104B | 2 | 30 % ถึง 53.8 % | 0.53 % (timer-555 duty) | 0.69 % (timer-555 duty) |
 | สโคป DSO4104B | 3 | 1 kHz ถึง 5 kHz | 0.00 % (function-generator f1) | 0.00 % (function-generator f1) |
 | สโคป DSO4104B | 11 | 152 mV ถึง 5 V | 10.87 % (rectifier vr) | 10.59 % (rectifier vr) |
 | สโคป DSO4104B | 1 | 1 ms | – | 0.00 % (oscilloscope t) |
@@ -75,7 +75,7 @@ Solver: ค่ากลาง 0.33 %, มากสุด 10.87 % จาก 40 �
 | transistor-switch | vbe | 0.7 | 0.73159 | 4.51 % | meter | 0.725 | 3.57 % |
 | logic-gates | voh | 3.4 | 3.4845 | 2.49 % | meter | 3.5 | 2.94 % |
 | timer-555 | f | 988.15 | 984.22 | -0.40 % | counter:freq | 981.63 | -0.66 % |
-| timer-555 | duty | 53.42 | 53.702 | 0.53 % | scope:duty:0 | 53.769 | 0.65 % |
+| timer-555 | duty | 53.42 | 53.702 | 0.53 % | scope:duty:0 | 53.789 | 0.69 % |
 | timer-555 | vc | 1.6667 | 1.6704 | 0.22 % | scope:vpp:1 | 1.64 | -1.60 % |
 
 ## ความเร็วการจำลอง
@@ -84,23 +84,23 @@ Solver: ค่ากลาง 0.33 %, มากสุด 10.87 % จาก 40 �
 
 | ที่ | การทดลอง | เท่าของเวลาจริง |
 |---|---|---|
-| 1 | multimeter | 24.6 |
-| 2 | dc-supply | 44.5 |
-| 3 | function-generator | 0.312 |
-| 4 | oscilloscope | 1.10 |
-| 5 | ohms-law | 36.3 |
-| 6 | series-parallel | 27.4 |
-| 7 | voltage-divider | 31.7 |
-| 8 | kirchhoff | 30.7 |
-| 9 | rc-transient | 41.5 |
-| 10 | rc-filter | 0.141 |
-| 11 | diode | 55.7 |
-| 12 | rectifier | 18.0 |
-| 13 | transistor-switch | 34.1 |
-| 14 | logic-gates | 29.9 |
-| 15 | boolean | 46.2 |
-| 16 | flip-flop | 43.6 |
-| 17 | counter | 38.4 |
-| 18 | seven-segment | 22.3 |
-| 19 | mux-decoder | 33.7 |
-| 20 | timer-555 | 0.163 |
+| 1 | multimeter | 43.4 |
+| 2 | dc-supply | 69.0 |
+| 3 | function-generator | 0.226 |
+| 4 | oscilloscope | 1.39 |
+| 5 | ohms-law | 86.0 |
+| 6 | series-parallel | 60.9 |
+| 7 | voltage-divider | 64.2 |
+| 8 | kirchhoff | 62.8 |
+| 9 | rc-transient | 74.8 |
+| 10 | rc-filter | 0.184 |
+| 11 | diode | 76.2 |
+| 12 | rectifier | 17.1 |
+| 13 | transistor-switch | 71.5 |
+| 14 | logic-gates | 53.6 |
+| 15 | boolean | 58.4 |
+| 16 | flip-flop | 60.9 |
+| 17 | counter | 54.5 |
+| 18 | seven-segment | 42.5 |
+| 19 | mux-decoder | 44.8 |
+| 20 | timer-555 | 0.229 |

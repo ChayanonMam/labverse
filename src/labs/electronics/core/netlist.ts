@@ -1,8 +1,8 @@
 // Bench state -> electrical nodes -> ngspice deck.
-import type { Bench, Cable, GenChannel, PointId } from './types';
+import { type Bench, type Cable, type GenChannel, type PointId, mated } from './types';
 import { type Deck, Emit, type SrcSpec, dc } from './emit';
 import { PARTS } from './parts';
-import { CABLE_ENDS, TERMINALS, groupOf, shellOf } from './points';
+import { TERMINALS, connOf, groupOf, leadOf, leadPoint, shellOf } from './points';
 import { RANGE, batteryV, meterResistance } from './meterRanges';
 
 export class Nets {
@@ -26,15 +26,15 @@ export class Nets {
 
 /** Conductors of a cable as pairs of electrical groups, probes excluded (they contain resistors). */
 export function cableLinks(c: Cable): [string, string][] {
-  const [a, b, g] = c.ends;
+  const on = (i: number) => (mated(c.ends[i]) ? c.ends[i].at : null), a = on(0), b = on(1), g = on(2);
   const out: [string, string][] = [];
   if (c.broken) return out;
   if (c.kind === 'probe' || c.kind === 'bncclip') {
-    if (a.at && g?.at) out.push([shellOf(a.at), groupOf(g.at)]);
-    if (c.kind === 'bncclip' && a.at && b.at) out.push([groupOf(a.at), groupOf(b.at)]);
-  } else if (a.at && b.at) {
-    out.push([groupOf(a.at), groupOf(b.at)]);
-    if (c.kind === 'bnc') out.push([shellOf(a.at), shellOf(b.at)]);
+    if (a && g) out.push([shellOf(a), groupOf(g)]);
+    if (c.kind === 'bncclip' && a && b) out.push([groupOf(a), groupOf(b)]);
+  } else if (a && b) {
+    out.push([groupOf(a), groupOf(b)]);
+    if (c.kind === 'bnc') out.push([shellOf(a), shellOf(b)]);
   }
   return out;
 }
@@ -44,9 +44,10 @@ export function buildNets(b: Bench): Nets {
   n.find('earth');
   for (const c of b.cables) {
     c.ends.forEach((e, i) => {
-      if (!e.at) return;
+      if (!mated(e)) return;
       n.touch(groupOf(e.at));
-      if (CABLE_ENDS[c.kind][i].conn === 'bnc') n.touch(shellOf(e.at));
+      if (connOf(c, i) === 'bnc') n.touch(shellOf(e.at));
+      const l = leadOf(e.at), h = l && b.parts.find((p) => p.id === l.part)?.pins[l.pin]; if (h) n.union(e.at, groupOf(h)); // a clip on a leg is on the row the leg stands in
     });
     if (!b.sim.realistic) for (const [x, y] of cableLinks(c)) n.union(x, y);
   }
@@ -58,7 +59,7 @@ export function buildNets(b: Bench): Nets {
   return n;
 }
 
-const SINE = 1, SQUARE = 2, TRI = 3, NOISE = 4;
+export const SINE = 1, SQUARE = 2, TRI = 3, NOISE = 4;
 export function genSource(c: GenChannel): SrcSpec {
   const k = c.load === '50' ? 2 : 1; // the display shows volts into the configured load
   const base = { on: true, offset: c.offset * k, amp: (c.amp / 2) * k, freq: c.freq, phase: c.phase / 360, duty: 0.5, rise: 8e-9 };
@@ -93,7 +94,7 @@ export function buildDeck(b: Bench, opts: { ac?: boolean } = {}): Deck {
   // --- wires
   if (real) for (const c of b.cables) cableLinks(c).forEach(([x, y], i) => { if (x !== y) e.R(`w_${c.id}_${i}`, node(x), node(y), c.kind === 'jumper' ? 0.03 : 0.08); });
   for (const c of b.cables) {
-    if (c.kind !== 'probe' || c.broken || !c.ends[0].at || !c.ends[1].at) continue;
+    if (c.kind !== 'probe' || c.broken || !mated(c.ends[0]) || !mated(c.ends[1])) continue;
     const bnc = at(c.ends[0].at), tip = at(c.ends[1].at), k = `pr_${c.id}`;
     if (c.atten === 1) { e.R(k, tip, bnc, 100); if (real) e.C(k, tip, '0', 90e-12); }
     else { e.R(k, tip, bnc, 9e6); if (real) e.C(k, tip, bnc, 20e-12 / 9); }
@@ -168,14 +169,16 @@ export function buildDeck(b: Bench, opts: { ac?: boolean } = {}): Deck {
 
   // --- parts
   for (const p of b.parts) {
-    if (p.pins.every((h) => !h)) continue;
+    /** a leg in the air is still a conductor when something is clipped to it */
+    const leg = (pin: number) => { const l = leadPoint(p.id, pin - 1); return nets.degree.has(l) ? l : null; };
+    if (p.pins.every((h, i) => !h && !leg(i + 1))) continue;
     const def = PARTS.get(p.type)!;
     if (p.damaged || p.fault === 'open') continue; // a failed part is modelled as open circuit
     const nominal = p.value ?? def.def ?? 0;
     def.emit({
       e, id: p.id, val: (real ? nominal * (p.tol ?? 1) : nominal) * (typeof p.fault === 'number' ? p.fault : 1),
-      node: (pin) => { const h = p.pins[pin - 1]; return h ? at(h) : `f_${p.id}_${pin}`; },
-      used: (pin) => { const h = p.pins[pin - 1]; return !!h && ((nets.degree.get(nets.find(groupOf(h))) ?? 0) > 1 || TERMINALS.some((x) => x.group === groupOf(h))); },
+      node: (pin) => { const h = p.pins[pin - 1]; const l = h ? null : leg(pin); return h ? at(h) : l ? node(l) : `f_${p.id}_${pin}`; },
+      used: (pin) => { const h = p.pins[pin - 1]; return h ? (nets.degree.get(nets.find(groupOf(h))) ?? 0) > 1 || TERMINALS.some((x) => x.group === groupOf(h)) : !!leg(pin); },
     }, p);
   }
   if (probes[4] === null) {

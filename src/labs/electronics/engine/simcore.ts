@@ -2,9 +2,16 @@
 // All electrical values the app shows come from here; nothing is substituted when the solver fails.
 import type { Deck, SrcSpec } from '../core/emit';
 import type { Stat } from '../core/parts';
-import { SRC } from '../core/netlist';
+import { NOISE, SRC } from '../core/netlist';
 
 const MON_FIELDS = 11;
+/** sources that run from one clock: the two outputs of the generator, and the TTL output of the trainer with its wave */
+const MATE: Record<number, number> = { [SRC.g1]: SRC.g2, [SRC.g2]: SRC.g1, [SRC.fg]: SRC.ttl, [SRC.ttl]: SRC.fg };
+const cycle = (x: number) => x - Math.floor(x), whole = (x: number) => Math.abs(x - Math.round(x)) < 1e-9;
+/** Phase of `s` when its mate `m` stands at `at`, so that the phase set on each is the phase between them. Null when neither frequency is a multiple of the other. */
+export function locked(s: SrcSpec, m: SrcSpec | undefined, at: number): number | null {
+  if (!m || !(s.freq > 0) || !(m.freq > 0) || s.kind === NOISE || m.kind === NOISE) return null; const r = s.freq / m.freq; if (!whole(r) && !whole(1 / r)) return null; return cycle(r * cycle(at - m.phase) + s.phase);
+}
 // rshunt is in kilo-ohms (see native/ngspice/build.mjs): 1e9 means 1e12 ohm
 const FLAVORS = [
   '.options rshunt=1e9 itl4=60 trtol=2',
@@ -89,7 +96,9 @@ export class SimCore {
       for (const [k, v] of Object.entries(d.params)) if (old.params[k] !== v) { this.cmd(`alter r_${k} = ${v.toExponential(6)}`); changed = true; }
       for (const [k, s] of Object.entries(d.sources)) {
         if (+k === SRC.warm || JSON.stringify(old.sources[+k]) === JSON.stringify(s)) continue;
-        this.source(+k, s, old.sources[+k].phase === s.phase); changed = true;
+        // follows its mate, unless that one is about to change itself and will follow this one
+        const m = MATE[+k], ms = d.sources[m], ph = ms && (m < +k || JSON.stringify(old.sources[m]) === JSON.stringify(ms)) ? locked(s, ms, this.M._lab_src_phase(m)) : null;
+        if (ph !== null) this.source(+k, { ...s, phase: ph }, false); else this.source(+k, s, old.sources[+k].phase === s.phase); changed = true;
       }
       d.monitors.forEach((m, i) => { const o = old.monitors[i]; if (o && (o.thr !== m.thr || o.hyst !== m.hyst)) this.M._lab_mon_thr(i, m.thr, m.hyst); });
       this.deck = d;
@@ -99,7 +108,14 @@ export class SimCore {
     }
     this.saveState();
     const phases = new Map<number, number>();
-    if (old && this.started) for (const k of Object.keys(old.sources)) phases.set(+k, this.M._lab_src_phase(+k));
+    if (old && this.started) {
+      const same = (k: number) => { const a = old.sources[k], b = d.sources[k]; return !!a && a.phase === b.phase && a.freq === b.freq; };
+      for (const k of Object.keys(old.sources)) phases.set(+k, this.M._lab_src_phase(+k));
+      for (const k of Object.keys(d.sources).map(Number)) if (!same(k)) {
+        if (old.sources[k] && old.sources[k].phase !== d.sources[k].phase) phases.delete(k);
+        const m = MATE[k], ms = d.sources[m], ph = ms && (m < k || same(m)) ? locked(d.sources[k], ms, phases.get(m) ?? ms.phase) : null; if (ph !== null) phases.set(k, ph);
+      }
+    }
     this.base = this.time;
     this.deck = d;
     this.maxStep = maxStep;

@@ -6,7 +6,7 @@ import type { Frame } from '../engine/protocol';
 import { type Control, type Device, clamp } from './device';
 import { MAT, box, canvas, contactShadow, cyl, label, mesh, roundRect, slab, texture } from './kit';
 import { Front, screen, tilted } from './front';
-import { CH_COL, SH, SW, drawScope, menuOf, setLevel, setTime, setV } from './scopescreen';
+import { CH_COL, SH, SW, centre, drawScope, menuOf, setLevel, setTime, setV } from './scopescreen';
 import { fmt } from '../core/parts';
 import { ops } from '../state/ops';
 
@@ -39,7 +39,7 @@ export function makeScope(res: number): Device {
   P.add(mesh(slab(roundRect(W, H, 0.7), 0.5, 0.12, 3), shell, [0, -0.5, 0]));
   const face = new THREE.Mesh(new THREE.PlaneGeometry(W - 0.25, H - 0.25).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: print(res), roughness: 0.55 })); face.position.y = 0.012; face.receiveShadow = true; P.add(face);
   // screen
-  const { c, g } = canvas(SW, SH), scr = screen(15.24, 9.14, c); F.put(mesh(box(15.9, 0.12, 9.75, 0.06), MAT.gloss('#050607', 0.2)), 9.05, 5.95, 0.04); F.put(scr.o, 9.05, 5.95, 0.108);
+  const { c, g } = canvas(SW, SH, true), scr = screen(15.24, 9.14, c); F.put(mesh(box(15.9, 0.12, 9.75, 0.06), MAT.gloss('#050607', 0.2)), 9.05, 5.95, 0.04); F.put(scr.o, 9.05, 5.95, 0.108);
   let last: Frame | null = null, boot = 0, was = false, lastT = 0, shown: unknown = null, shownF: unknown = null;
 
   // --- keys
@@ -64,9 +64,9 @@ export function makeScope(res: number): Device {
   const spin: [THREE.Object3D, () => number][] = [], angle: Record<string, number> = {};
   const dial = (id: string, x: number, z: number, r: number, name: string, turn: NonNullable<Control['turn']>, value: Control['value'], press?: Control['press'], pitch = 7) => { const o = F.dial(x, z, r, r > 0.7 ? 1.0 : 0.85, { id: `s.${id}`, name, pitch, turn: (b, n, f) => { angle[id] = (angle[id] ?? 0) - n * 0.3; o.rotation.y = angle[id]; if (S(b).power) turn(b, n, f); }, value: (b) => (S(b).power ? (value?.(b) ?? '') : 'เครื่องปิดอยู่'), press: press && on(press) }); spin.push([o, () => angle[id] ?? 0]); };
   dial('v0', 20.75, 1.47, 0.55, 'ปุ่มหมุน V0', (b, n) => menuOf(b, last).turn?.(n), (b) => menuOf(b, last).v0 ?? 'ไม่ใช้ในเมนูนี้', (b) => menuOf(b, last).push?.(), 12);
-  dial('hpos', 26.3, 1.52, 0.55, 'ตำแหน่งแนวนอน', (b, n, f) => { const s = S(b); s.hpos = +(s.hpos - n * s.sdiv * (f ? 0.02 : 0.1)).toPrecision(5); if (Math.abs(s.hpos) < s.sdiv * 1e-3) s.hpos = 0; }, (b) => fmt(S(b).hpos, 's', 4), (b) => { S(b).hpos = 0; });
+  dial('hpos', 26.3, 1.52, 0.55, 'ตำแหน่งแนวนอน', (b, n, f) => { const s = S(b); s.hpos = +(s.hpos - n * s.sdiv * (f ? 0.02 : 0.1)).toPrecision(5); s.hpos = clamp(s.hpos, -40 * s.sdiv, 1000 * s.sdiv); if (Math.abs(s.hpos) < s.sdiv * 1e-3) s.hpos = 0; }, (b) => fmt(S(b).hpos, 's', 4), (b) => { S(b).hpos = 0; });
   dial('sdiv', 26.3, 3.6, 0.62, 'SEC/DIV', (b, n) => setTime(S(b), Math.sign(n)), (b) => `${fmt(S(b).sdiv, 's')}/div`, (b) => { S(b).zoom = S(b).zoom > 1 ? 1 : 10; }, 16);
-  dial('level', 28.65, 1.52, 0.5, 'ระดับทริกเกอร์', (b, n, f) => setLevel(S(b), n, f ? 0.02 : 0.1), (b) => fmt(S(b).trig.level, 'V'), (b) => { S(b).trig.level = 0; });
+  dial('level', 28.65, 1.52, 0.5, 'ระดับทริกเกอร์', (b, n, f) => setLevel(S(b), n, f ? 0.02 : 0.1), (b) => fmt(S(b).trig.level, 'V'), (b) => { if (!centre(S(b), last)) S(b).trig.level = 0; });
   XS.forEach((x, i) => {
     dial(`pos${i + 1}`, x, 5.85, 0.52, `ตำแหน่ง CH${i + 1}`, (b, n, f) => { const c = S(b).ch[i]; c.pos = +clamp(c.pos + n * (f ? 0.02 : 0.1), -10, 10).toFixed(2); }, (b) => `${S(b).ch[i].pos.toFixed(2)} div`, (b) => { S(b).ch[i].pos = 0; });
     dial(`v${i + 1}`, x, 9.25, 0.85, `VOLTS/DIV CH${i + 1}`, (b, n, f) => setV(S(b), i, f || S(b).ch[i].fine ? n : Math.sign(n), f), (b) => `${fmt(S(b).ch[i].vdiv, 'V')}/div (${S(b).ch[i].probe}X)`, undefined, 16);

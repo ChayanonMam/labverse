@@ -33,7 +33,7 @@ export class Runner {
     const d = buildDeck(b);
     this.deck = d;
     const s = b.scope, scoped = s.power && b.cables.some((c) => c.ends.some((e) => e.at?.startsWith('s.ch')));
-    this.acq.feed(this.sim);
+    this.acq.pace = this.ratio; this.acq.feed(this.sim);
     this.acq.configure(s, b.cables, d.probes);
     this.sim.realistic = b.sim.realistic;
     this.running = b.sim.running;
@@ -66,7 +66,7 @@ export class Runner {
       const b = this.bounce[0];
       const next = Math.min(end, this.statEnd, b ? b.at : Infinity);
       if (next > sim.time && !sim.advance(next, left)) break;
-      this.acq.feed(sim);
+      this.acq.pace = this.ratio; this.acq.feed(sim);
       if (b && sim.time >= b.at - 1e-12) { sim.cmd(`alter r_${b.text} = ${b.v}`); sim.M._lab_touch(1e-7); this.bounce.shift(); }
       if (sim.time >= this.statEnd - 1e-12) this.collect();
       else if (sim.time <= was) break;

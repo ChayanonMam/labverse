@@ -28,7 +28,7 @@ export function makeDrive(world: World, sim: SimClient) {
       const p = world.projectBoard(h.x + avg(cols) * PITCH, h.z + avg(rows) * PITCH); fire('pointermove', p.x, p.y, { buttons: 0 }); fire('pointerdown', p.x, p.y); await wait(15); fire('pointerup', p.x, p.y); await wait(30);
       if (useLab.getState().hold) { const t = document.querySelector('.toasts')?.textContent ?? ''; useLab.getState().cancel(); throw new Error(`${type} at ${pin1}: ${t}`); } return id;
     },
-    async wire(a: string, b: string, color = '#c02a2a', kind: 'jumper' | 'banana' | 'probe' | 'bnc' = 'jumper') { useLab.getState().takeCable(kind, color); const id = useLab.getState().hold!.id; await d.tap(a); await d.tap(b); return id; },
+    async wire(a: string, b: string, color = '#c02a2a', kind: 'jumper' | 'banana' | 'probe' | 'bnc' = 'jumper') { useLab.getState().takeCable(kind, color); const id = useLab.getState().hold!.id; await d.tap(a); if (!useLab.getState().hold) world.take(id, 1); await d.tap(b); return id; },
     async settle(ms = 700) { await wait(ms); return sim.frame; },
   };
   return d;

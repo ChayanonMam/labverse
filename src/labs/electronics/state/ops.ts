@@ -1,2 +1,2 @@
 // Things a front-panel key can ask of the application. Filled in by the session.
-export const ops = { force() {}, arm() {}, autoscale() {}, shot() {}, record() {}, rotate() {} };
+export const ops = { force() {}, arm() {}, autoscale() {}, shot() {}, record() {}, rotate() {}, /** move the marked hole by one, or accept it */ nudge(_dx: number, _dz: number) {}, confirm() {}, take(_id: string, _end: number) {}, twist(_id: string, _end: number) {}, unplug(_id: string, _end: number) {}, hint(_ids: string[] | null) {} };

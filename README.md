@@ -46,7 +46,7 @@ npm run dev
 | `npm run release` | เหมือน build และตรวจว่าแล็บที่เปลี่ยนมีเลขรุ่นใหม่ |
 | `npm run preview` | เปิด `dist/` ที่พอร์ต 4173 พร้อม Service Worker |
 | `npm test` | ชุดทดสอบทั้งหมด |
-| `node tests/e2e/<ชื่อ>.mjs` | ทดสอบใน Chrome จริง: `install`, `update`, `data`, `lab`, `sheet`, `pwa`, `perf`, `live` |
+| `node tests/e2e/<ชื่อ>.mjs` | ทดสอบใน Chrome จริง: `install`, `update`, `data`, `carry`, `lab`, `cables`, `touch`, `trigger`, `sheet`, `pwa`, `perf`, `live` |
 | `npm run apk` | (ไม่บังคับ) สร้าง APK ที่ลงลายเซ็นใน `release/` |
 | `npm run engine:build` | คอมไพล์ ngspice ใหม่ (ไม่จำเป็นในการใช้งานปกติ) |
 
@@ -67,7 +67,7 @@ npm run dev
 |---|---|
 | `src/labs/electronics/core` | ข้อมูลโต๊ะทดลอง ชิ้นส่วน ขั้วต่อ ผังรูบอร์ด และการแปลงสายจริงเป็น netlist |
 | `src/labs/electronics/engine` | Web Worker, ngspice WASM, การเก็บสัญญาณของสโคป, การวัด |
-| `src/labs/electronics/scene` | ฉาก 3 มิติ โมเดลเครื่องมือ สาย และการจับวาง |
+| `src/labs/electronics/scene` | ฉาก 3 มิติ โมเดลเครื่องมือ สาย ฟิสิกส์ของสาย และการจับวาง |
 | `src/labs/electronics/exp` | การทดลอง 20 เรื่อง ตัวตรวจ และการสร้างจุดเสีย |
 | `src/sdk` | สัญญาระหว่างตัวแอปกับแล็บ |
 | `src/sw.ts` | Service Worker: ออฟไลน์และการสลับรุ่น |

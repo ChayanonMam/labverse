@@ -1,6 +1,6 @@
 // Experiments of this lab: the built-in library, worksheets the user added, and new projects made from them.
 import { getKv, putBlob, saveProject, setKv } from '@sdk';
-import { newId } from '../core/types';
+import { emptyBench, newId } from '../core/types';
 import { type Experiment, readExperiment } from '../exp/format';
 import { LIBRARY } from '../exp/library';
 import { type Mode, type Project, newProject } from './project';
@@ -21,7 +21,7 @@ export async function removeCustom(id: string) { custom = custom.filter((x) => x
 export async function importExperiment(f: File) { let raw: unknown; try { raw = JSON.parse(await f.text()); } catch { throw new Error('ไฟล์นี้ไม่ใช่ JSON ที่อ่านได้'); } return addCustom(readExperiment(raw)); }
 
 export async function startProject(e: Experiment | null, mode: Mode): Promise<Project> {
-  const p = newProject({ mode, exp: e?.id ?? null, name: e ? e.title : `โต๊ะทดลอง ${new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}` });
+  const p = newProject({ mode, exp: e?.id ?? null, ...(e ? {} : { bench: emptyBench() }),  name: e ? e.title : `โต๊ะทดลอง ${new Date().toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })}` });
   p.progress.hints = mode === 'guided' || mode === 'sandbox'; await saveProject(p); return p;
 }
 

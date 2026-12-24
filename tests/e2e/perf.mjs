@@ -1,13 +1,13 @@
 // Frame rate of the real page on this computer: a busy bench, the camera moving all the time so every frame is drawn.
 // Numbers are for the machine it runs on. A phone-sized window here is not a phone.
 import { launch, sleep } from './chrome.mjs';
-import { inLab, open } from './kit.mjs';
+import { inLab, open, setUp } from './kit.mjs';
 import { host } from './server.mjs';
 import { cpus } from 'node:os';
 const s = await host(process.argv[2] ?? 'dist'), b = await launch({ headless: !process.argv.includes('--window') });
 const busy = () => { const f = () => cpus().reduce((a, c) => { const t = Object.values(c.times).reduce((x, y) => x + y); return [a[0] + t, a[1] + c.times.idle]; }, [0, 0]), a = f(); return () => { const z = f(); return Math.round(100 * (1 - (z[1] - a[1]) / (z[0] - a[0]))); }; };
 try {
-  const p = await open(b, s.url); await p.click('ดาวน์โหลดและเข้าแล็บ'); await inLab(p); await p.click('เริ่มทดลอง').catch(() => {});
+  const p = await open(b, s.url); await p.click('ดาวน์โหลดและเข้าแล็บ'); await inLab(p); await setUp(p);
   await p.eval(`(() => { const s = lab.store.getState(); s.edit((b) => { b.trainer.power = b.scope.power = b.gen.power = true; for (let i = 0; i < 8; i++) { b.parts.push({ id: 'r' + i, type: 'resistor', value: 1000, tol: 1, pins: ['t1.' + (5 + i * 5) + '.a', 't1.' + (10 + i * 5) + '.b'] }); b.cables.push({ id: 'w' + i, kind: 'jumper', color: '#c02a2a', ends: [{ at: i ? 't1.' + (5 + i * 5) + '.c' : 'm.p5' }, { at: i === 7 ? 'm.gnd1' : 't2.' + (5 + i * 5) + '.c' }] }); } }); s.look('bench'); })()`); await sleep(1500); const id = await p.eval('lab.store.getState().project.id'); await p.eval('lab.ses.save()');
   console.log(await p.eval(`(() => { const g = document.createElement('canvas').getContext('webgl2'), e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e.UNMASKED_RENDERER_WEBGL); })()`), '\nview | preset | drawn px | fps | ms median | ms p95 | CPU | solver frames/s');
   for (const [name, w, h, m] of [['desktop 1440x900', 1440, 900, false], ['phone size 390x844 @2', 390, 844, true]]) { await p.size(w, h, m, m ? 2 : 1); await sleep(700);

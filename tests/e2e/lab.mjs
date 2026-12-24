@@ -1,10 +1,10 @@
 // The bench under a mouse, a finger and a keyboard, and what happens when the graphics card or the solver gives up.
 import { launch, sleep } from './chrome.mjs';
-import { inLab, ok, open, test } from './kit.mjs';
+import { inLab, ok, open, setUp, test } from './kit.mjs';
 import { host } from './server.mjs';
 const s = await host(process.argv[2] ?? 'dist'), b = await launch(), J = JSON.stringify;
 await test(async () => {
-  const p = await open(b, s.url); await p.click('ดาวน์โหลดและเข้าแล็บ'); await inLab(p); await p.click('เริ่มทดลอง').catch(() => {});
+  const p = await open(b, s.url); await p.click('ดาวน์โหลดและเข้าแล็บ'); await inLab(p); await setUp(p);
   const st = (e) => p.eval(`(() => { const s = lab.store.getState(), b = s.project.bench; return ${e}; })()`), mouse = (type, x, y, o = {}) => p.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1, ...o });
   const at = (sel) => p.eval(`(() => { const r = [...document.querySelectorAll('${sel.split('|')[0]}')].find((e) => e.innerText.includes('${sel.split('|')[1] ?? ''}')).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`), hole = (id) => p.eval(`lab.world.project('${id}')`);
   const clear = () => p.eval('(() => { const s = lab.store.getState(); s.cancel(); s.edit((b) => { b.parts = []; b.cables = []; }); lab.hud.setState({ panel: null, side: null, floats: [] }); })()');

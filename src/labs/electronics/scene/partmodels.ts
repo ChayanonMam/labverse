@@ -45,6 +45,12 @@ const text = (w: number, h: number, lines: string[], color: string, size: number
 };
 const code3 = (f: number) => { const p = Math.round(f * 1e12); const e = Math.max(0, Math.floor(Math.log10(p)) - 1); return p < 10 ? `${p}` : `${Math.round(p / 10 ** e)}${e}`; };
 
+/** bare metal of a leg above the board, where a clip or hook can take hold, and the way a clip stands off it. Same frame as `pts`. */
+export function gripOf(p: Part, pts: THREE.Vector3[], i: number): { pos: THREE.Vector3; dir: THREE.Vector3 } {
+  const d = PARTS.get(p.type)!, a = pts[i], mid = pts.reduce((s, q) => s.add(q), v3(0, 0, 0)).multiplyScalar(1 / pts.length), out = a.clone().sub(mid).setY(0), L = out.length(); if (L > 1e-3) out.divideScalar(L);
+  if (['axial', 'diode', 'coil'].includes(d.pkg) && L > 0.45) { const y = d.pkg === 'axial' ? 0.17 : d.pkg === 'coil' ? 0.24 : 0.14; return { pos: a.clone().setY(a.y + y).addScaledVector(out, -Math.min(0.22, (L - 0.4) / 2)), dir: v3(out.x * 0.35, 1, out.z * 0.35).normalize() }; }
+  return { pos: a.clone().setY(a.y + 0.24).addScaledVector(out, d.pkg === 'dip' || d.pkg === 'seg' ? 0.05 : 0), dir: v3(out.x * 0.75, 1, out.z * 0.75).normalize() };
+}
 export function buildPart(p: Part, pts: THREE.Vector3[]): PartModel {
   const g = new THREE.Group(), d = PARTS.get(p.type)!, controls: Control[] = [], [a, b] = pts;
   let leads: THREE.Object3D[] = [], render: PartModel['render'], pose: PartModel['pose'];

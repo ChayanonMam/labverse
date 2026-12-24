@@ -3,7 +3,7 @@ import { Thumb } from './Thumb';
 import { useMemo, useState } from 'react';
 import { PART_LIST, type PartDef, PARTS, fmt } from '../core/parts';
 import type { Issue } from '../core/checks';
-import type { CableKind, Part } from '../core/types';
+import type { Part } from '../core/types';
 import type { Frame } from '../engine/protocol';
 import { findExperiment } from '../state/files';
 import { useLab } from '../state/store';
@@ -20,19 +20,9 @@ export function PartsPanel({ close }: { close: () => void }) {
       {(['passive', 'semi', 'ic', 'output', 'switch'] as const).map((c) => { const l = list.filter((d) => d.cat === c); return l.length ? <section key={c}><h3>{CAT[c]}</h3>{l.map((d) => <Row key={d.type} d={d} />)}</section> : null; })}{!list.length && <p className="note">ไม่มีชิ้นส่วนที่ตรงกับ “{q}”</p>}</div></>;
 }
 
-const COLORS: [string, string][] = [['#c02a2a', 'แดง'], ['#1c1e20', 'ดำ'], ['#1e6fb0', 'น้ำเงิน'], ['#e0b020', 'เหลือง'], ['#2f8f4e', 'เขียว'], ['#d9731a', 'ส้ม'], ['#e8e8e4', 'ขาว'], ['#7a4fa3', 'ม่วง']];
-const KINDS: [CableKind, string, string, string?][] = [['jumper', 'สายจัมเปอร์', 'ระหว่างรูบนบอร์ดและขั้วของ M21'], ['probe', 'โพรบสโคป', 'เสียบ CH แล้วแตะจุดวัดกับกราวด์', '#ffe14a'], ['bncclip', 'สาย BNC ปากคีบ', 'จากเครื่องกำเนิดสัญญาณเข้าวงจร', '#c02a2a'], ['bnc', 'สาย BNC', 'ต่อเครื่องมือถึงกันโดยตรง', '#1c1e20'], ['testlead', 'สายวัดมิเตอร์', 'ปลั๊กเข้ามิเตอร์ ปลายแตะจุดวัด'], ['banana', 'สายบานานา', 'ระหว่างช่องบานานาของ M21']];
-export function WiresPanel({ close }: { close: () => void }) {
-  const [color, set] = useState(COLORS[0][0]), [many, setMany] = useState(true), take = useLab((s) => s.takeCable);
-  return <><h2>สายไฟ</h2><div className="scroll"><div className="swatches" role="radiogroup" aria-label="สีสาย">{COLORS.map(([c, n]) => <button key={c} role="radio" aria-checked={c === color} title={n} aria-label={n} className={c === color ? 'on' : ''} style={{ '--c': c } as React.CSSProperties} onClick={() => set(c)} />)}</div>
-    {KINDS.map(([k, t, s, fix]) => <button key={k} className="wk" {...dragOut(() => take(k, fix ?? color, k === 'jumper' && many))} onClick={() => { if (wasDragged()) return; take(k, fix ?? color, k === 'jumper' && many); close(); }}><svg viewBox="0 0 64 40" width="64" height="40" aria-hidden="true"><path d="M8 32C8 4 30 44 34 20S56 8 56 8" fill="none" stroke={fix ?? color} strokeWidth={k === 'jumper' ? 4 : 5.5} strokeLinecap="round" /><path d="M8 32v5M56 8V3" stroke="#d7dde0" strokeWidth={k === 'jumper' ? 2 : 6} strokeLinecap="round" /></svg><span><b>{t}</b><small>{s}</small></span></button>)}
-    <label className="switch"><span><b>ต่อสายจัมเปอร์ต่อเนื่อง</b><small>เสียบเสร็จหนึ่งเส้นแล้วได้เส้นใหม่สีเดิมทันที</small></span><input type="checkbox" role="switch" checked={many} onChange={(e) => setMany(e.target.checked)} /><i /></label>
-    <p className="note">แตะปลายสายที่เสียบอยู่เพื่อดึงออก แตะกลางสายเพื่อเลือกแล้วถอดทิ้ง</p></div></>;
-}
-
 export function ChecksPanel({ issues, quiet, f }: { issues: Issue[]; quiet: boolean; f: Frame | null }) {
   const { edit } = useLab.getState(), bench = useLab((s) => s.project.bench);
   return <><h2>ตรวจวงจร</h2><div className="scroll">{quiet && <p className="note">โหมดนี้แจ้งเฉพาะอุปกรณ์ที่เสียหายหรือเกินพิกัด</p>}{!issues.length && <div className="empty small"><b>ไม่พบปัญหา</b><p>ระบบดูการลัดวงจร พิกัด ไฟเลี้ยงไอซี กราวด์ และการตั้งโพรบให้ตลอด</p></div>}
-    {issues.map((x) => <article key={x.key} className={`issue ${x.level}`}><b>{x.title}</b><p>{x.text}</p>{(x.part || x.cable) && <Btn small onClick={() => useLab.setState({ sel: x.part ? { kind: 'part', id: x.part } : { kind: 'cable', id: x.cable! } })}>เลือกบนโต๊ะ</Btn>}{x.key === 'fuse' && <Btn small kind="main" onClick={() => edit((b) => { b.meter.fuse = true; })}>เปลี่ยนฟิวส์</Btn>}</article>)}
+    {issues.map((x) => <article key={x.key} className={`issue ${x.level}`}><b>{x.title}</b><p>{x.text}</p>{(x.part || x.cable) && <Btn small onClick={() => useLab.setState({ sel: x.part ? { kind: 'part', id: x.part } : { kind: 'cable', id: x.cable! } })}>เลือกบนโต๊ะ</Btn>}{x.key === 'trig' && <Btn small kind="main" onClick={() => edit((b) => { b.scope.trig.level = x.set!; })}>ตั้งระดับ 50 %</Btn>}{x.key === 'fuse' && <Btn small kind="main" onClick={() => edit((b) => { b.meter.fuse = true; })}>เปลี่ยนฟิวส์</Btn>}</article>)}
     <details><summary>สถานะตัวจำลอง</summary><dl className="kv"><dt>เวลาในแล็บ</dt><dd>{f ? fmt(f.time, 's', 4) : '–'}</dd><dt>ความเร็ว</dt><dd>{f ? `${f.ratio.toFixed(3)} เท่าของเวลาจริง` : '–'}</dd><dt>จุดต่อ</dt><dd>{f?.netCount ?? '–'}</dd><dt>ชิ้นส่วนบนบอร์ด</dt><dd>{bench.parts.filter((p) => p.pins.some(Boolean)).length}</dd><dt>ขั้นเวลาที่คำนวณ</dt><dd>{f?.steps.toLocaleString() ?? '–'}</dd></dl></details></div></>;
 }

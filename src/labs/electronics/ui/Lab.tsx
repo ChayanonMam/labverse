@@ -3,7 +3,7 @@ import { Btn, Icon, MODE, PrefsPanel, ago, ask, canFull, go, loadProject, mark, 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PARTS, fmt, partLabel, type Stat } from '../core/parts';
 import { checkBench } from '../core/checks';
-import type { Part } from '../core/types';
+import type { DeviceId, Part } from '../core/types';
 import { defaultBench } from '../core/types';
 import type { Frame } from '../engine/protocol';
 import { INSTRUMENTS } from '../registry';
@@ -13,11 +13,13 @@ import { fx } from '../state/fx';
 import { Guide, currentStep } from '../state/guide';
 import { type Panel, show, small, toggle, useHud, wide } from '../state/hud';
 import { ops } from '../state/ops';
-import { readProject } from '../state/project';
+import { type Assist, assistOf, readProject } from '../state/project';
 import { Session, useSaved } from '../state/session';
 import { useLab } from '../state/store';
 import { Helpers } from './Helpers';
-import { ChecksPanel, PartsPanel, WiresPanel } from './Drawers';
+import { ChecksPanel, PartsPanel } from './Drawers';
+import { Arrows, CableCard, Chooser, EndBar, Loupe, WiresPanel } from './Cables';
+import { DeviceCard, ToolsPanel } from './Tools';
 import { SheetPanel } from './Sheet';
 import { BookPanel } from './Book';
 import { DocPanel } from './Docs';
@@ -38,10 +40,10 @@ export function Lab({ id }: { id: string }) {
     void (async () => {
       const [raw] = await Promise.all([loadProject(id), loadCustom(), ...['500 20px "IBM Plex Sans Thai"', '600 20px "IBM Plex Sans Thai"', '700 20px "IBM Plex Sans Thai"', '500 20px "IBM Plex Mono"'].map((f) => document.fonts.load(f, 'กขA'))]); if (dead) return;
       if (!raw) { useLab.getState().toast({ kind: 'warn', text: 'ไม่พบโปรเจกต์นี้ในเครื่อง' }); go('projects', null, true); return; }
-      const p = readProject(raw), e = findExperiment(p.exp); useLab.getState().open(p); useHud.setState({ hud: null, hidden: false, panel: null, side: null, floats: [] }); if (e && p.mode !== 'sandbox') show('exp');
+      const p = readProject(raw), e = findExperiment(p.exp); useLab.getState().open(p); useHud.setState({ hud: null, hidden: false, panel: null, side: null, floats: [] }); if (e && p.mode !== 'sandbox') show('exp'); else if (Object.values(p.bench.place).every((q) => q.away)) show('cupboard');
       s = new Session(setFatal); if (e) g = new Guide(e, s); setGuide(g); setSes(s);
     })().catch((x) => setFatal((x as Error).message));
-    return () => { dead = true; window.removeEventListener('pointerdown', wake); void s?.save().catch(() => {}); g?.dispose(); s?.dispose(); };
+    return () => { dead = true; window.removeEventListener('pointerdown', wake); void s?.save(true).catch(() => {}); g?.dispose(); s?.dispose(); };
   }, [id]);
   // the picture: built for this canvas, and built again on a new one when the graphics driver drops it
   useEffect(() => {
@@ -66,7 +68,7 @@ export function Lab({ id }: { id: string }) {
     {!world && !fatal && <div className="boot"><img src={mark} alt="" width={96} height={96} /><p>{build ? 'กำลังจัดโต๊ะใหม่ วงจรยังอยู่ครบ' : 'กำลังจัดโต๊ะทดลอง'}</p></div>}
     {fatal && <div className="boot"><h2>เปิดห้องแล็บไม่ได้</h2><p>{fatal}</p><p>โปรเจกต์ของคุณยังอยู่ครบ ไม่มีการแสดงค่าที่ไม่ได้มาจากการคำนวณ</p><div className="row"><Btn kind="main" onClick={() => location.reload()}>เปิดใหม่</Btn><Btn onClick={() => go('home')}>กลับหน้าแรก</Btn></div></div>}
     {world && ses && !fatal && <Overlay ses={ses} guide={guide} panel={panel} side={side} hidden={hidden} />}
-    {loupe && <div className="loupe" style={{ left: loupe.x, top: loupe.y, width: loupe.s, height: loupe.s }} />}
+    <Loupe />
   </div>;
 }
 
@@ -94,22 +96,24 @@ function Overlay({ ses, guide, panel, side, hidden }: { ses: Session; guide: Gui
   useEffect(() => { const t = setTimeout(fit, 230), run = () => { setPhone(small()); const s = useHud.getState(); if (s.side && !wide()) useHud.setState({ panel: s.panel ?? s.side, side: null }); fit(); }; window.addEventListener('resize', run); return () => { clearTimeout(t); window.removeEventListener('resize', run); }; }, [panel, side, hidden, phone, ses, floats]);
   useEffect(() => { const key = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') { e.preventDefault(); void saveNow(ses); } }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key); }, [ses]);
   // Android's back button puts things away one at a time before it leaves
-  useEffect(() => onBack(() => { const s = useLab.getState(), h = useHud.getState(); if (s.hold) s.cancel(); else if (h.hidden) useHud.setState({ hidden: false }); else if (h.floats.length) useHud.setState({ floats: h.floats.slice(0, -1) }); else if (h.panel) useHud.setState({ panel: null }); else if (h.side) useHud.setState({ side: null }); else if (s.sel || s.arrange) useLab.setState({ sel: null, arrange: false }); else return false; return true; }), []);
-  if (hidden) return <><Tip /><HoldBar /><div className="unhide"><Btn icon="show" title="แสดงปุ่ม" onClick={() => useHud.setState({ hidden: false })} /></div></>;
-  const docks: [Panel, string, string, number?][] = [['parts', 'part', 'ชิ้นส่วน'], ['wires', 'wire', 'สายไฟ'], ['exp', 'sheet', 'ใบงาน'], ['book', 'book', 'สมุดบันทึก'], ['check', 'check', 'ตรวจวงจร', count]], put = () => { if (matchMedia('(max-width: 760px), (max-height: 520px)').matches) useHud.setState({ panel: null }); };
-  const body = (k: Panel) => k === 'parts' ? <PartsPanel close={put} /> : k === 'wires' ? <WiresPanel close={put} /> : k === 'exp' ? <SheetPanel guide={guide} ses={ses} openDocs={() => show('doc')} /> : k === 'book' ? <BookPanel ses={ses} /> : k === 'check' ? <ChecksPanel issues={issues} quiet={quiet} f={f} /> : k === 'doc' ? <DocPanel /> : <><h2>ตั้งค่า</h2><div className="scroll"><PrefsPanel /><Helpers /></div></>;
+  useEffect(() => onBack(() => { const s = useLab.getState(), h = useHud.getState(); if (h.choose) useHud.setState({ choose: null }); else if (s.hold) s.cancel(); else if (h.hidden) useHud.setState({ hidden: false }); else if (h.floats.length) useHud.setState({ floats: h.floats.slice(0, -1) }); else if (h.panel) useHud.setState({ panel: null }); else if (h.side) useHud.setState({ side: null }); else if (s.sel || s.arrange) useLab.setState({ sel: null, arrange: false }); else return false; return true; }), []);
+  if (hidden) return <><Tip /><HoldBar /><Chooser /><div className="unhide"><Btn icon="show" title="แสดงปุ่ม" onClick={() => useHud.setState({ hidden: false })} /></div></>;
+  const docks: [Panel, string, string, number?][] = [['parts', 'part', 'ชิ้นส่วน'], ['wires', 'wire', 'สาย'], ['cupboard', 'bench', 'เครื่องมือ'], ['exp', 'sheet', 'ใบงาน'], ['book', 'book', 'สมุดบันทึก'], ['check', 'check', 'ตรวจวงจร', count]], put = () => { if (matchMedia('(max-width: 760px), (max-height: 520px)').matches) useHud.setState({ panel: null }); };
+  const body = (k: Panel) => k === 'parts' ? <PartsPanel close={put} /> : k === 'wires' ? <WiresPanel close={put} /> : k === 'cupboard' ? <ToolsPanel close={() => useHud.setState({ panel: null })} /> : k === 'exp' ? <SheetPanel guide={guide} ses={ses} openDocs={() => show('doc')} /> : k === 'book' ? <BookPanel ses={ses} /> : k === 'check' ? <ChecksPanel issues={issues} quiet={quiet} f={f} /> : k === 'doc' ? <DocPanel /> : <><h2>ตั้งค่า</h2><div className="scroll"><PrefsPanel /><Helpers /></div></>;
   const drawer = (k: Panel, right: boolean) => { const close = () => useHud.setState(right ? { side: null } : { panel: null }); return <section key={right ? 'r' : 'l'} className={`panel ${k} ${right ? 'at-right' : 'at-left'}`} aria-label={right ? 'เอกสาร' : 'แผงข้อมูล'}><Btn icon="x" small title="ปิดแผง" onClick={close} />{body(k)}<Edge slot={right ? 'right' : phone ? 'sheet' : 'left'} close={close} moved={fit} /></section>; };
   return <>
     <TopBar ses={ses} f={f} guide={guide} />
     <nav className="dock" aria-label="อุปกรณ์">{docks.map(([k, i, t, n]) => { const on = panel === k || side === k; return <button key={k} className={on ? 'on' : ''} aria-pressed={on} onClick={() => toggle(k)}><Icon n={i} s={25} /><span>{t}</span>{!!n && <i className="badge">{n}</i>}</button>; })}</nav>
     <Cams />{panel && drawer(panel, false)}{side && drawer(side, true)}
-    <Floats ses={ses} /><HoldBar /><SelBar ses={ses} />{!panel && <Hello />}<Tip />
+    <Floats ses={ses} /><HoldBar /><SelBar ses={ses} />{!panel && <Hello />}<Tip /><Chooser />
   </>;
 }
 
+/** how much the lab helps with the hands; what is measured is the same in all three */
+const ASSIST: [Assist, string, string][] = [['beginner', 'ผู้เริ่มต้น', 'ชี้ช่องที่เสียบได้ ดูดเข้าช่องแรงขึ้น ล็อก BNC ให้ และอธิบายการต่อ'], ['realistic', 'สมจริง', 'เล็งเอง หมุนล็อก BNC เอง ไม่มีคำแนะนำ'], ['exam', 'สอบ', 'ไม่มีคำใบ้ ไม่ชี้ช่อง ไม่มี Auto Scale ยังกันหัวที่เสียบกันไม่ได้']];
 function TopBar({ ses, f, guide }: { ses: Session; f: Frame | null; guide: Guide | null }) {
   const saved = useSaved(), full = useDevice((s) => s.full), keep = { saved: `บันทึกล่าสุด ${ago(saved.at)}`, waiting: 'กำลังบันทึก', failed: 'บันทึกไม่สำเร็จ กดเพื่อลองใหม่' }[saved.state];
-  const p = useLab((s) => s.project), s = useLab(), [menu, setMenu] = useState(false), b = p.bench, run = b.sim.running, ratio = f?.ratio ?? 1, e = guide?.e, n = e ? currentStep(e, p.progress.passed) : 0;
+  const p = useLab((s) => s.project), s = useLab(), [menu, setMenu] = useState(false), b = p.bench, as = assistOf(p), fixed = p.mode === 'exam' || p.mode === 'trouble', run = b.sim.running, ratio = f?.ratio ?? 1, e = guide?.e, n = e ? currentStep(e, p.progress.passed) : 0;
   const state = f?.error ? 'หาคำตอบไม่ได้' : !run ? 'หยุดเวลาไว้' : ratio < 0.93 ? `ช้ากว่าจริง ${ratio < 0.1 ? ratio.toFixed(3) : ratio.toFixed(2)}×` : 'เวลาจริง';
   const reset = async () => { setMenu(false); if (await ask({ title: 'รีเซ็ตโต๊ะ', text: 'ถอดชิ้นส่วนและสายทั้งหมด และตั้งเครื่องมือกลับค่าเริ่มต้น ค่าที่บันทึกไว้ยังอยู่ และกดเลิกทำเพื่อย้อนกลับได้', yes: 'รีเซ็ตโต๊ะ' })) { s.edit((x) => { const place = x.place, sim = x.sim; Object.assign(x, defaultBench(), { place, sim }); }); if (p.mode === 'guided') s.patch((q) => { q.progress = { ...q.progress, passed: [], step: 0, finished: null }; }); } };
   return <header className="top">
@@ -118,43 +122,43 @@ function TopBar({ ses, f, guide }: { ses: Session; f: Frame | null; guide: Guide
     {menu && <><div className="veil" onClick={() => setMenu(false)} /><div className="menu">
       {small() && <><button onClick={() => { setMenu(false); void saveNow(ses); }}><Icon n="save" /><span><b>บันทึก</b><small>{keep}</small></span></button><button disabled={!s.future.length} onClick={s.redo}><Icon n="redo" /><span><b>ทำซ้ำ</b><small>คืนสิ่งที่เพิ่งเลิกทำ</small></span></button></>}
       {small() && canFull() && <button onClick={() => { setMenu(false); void toggleFull().then(() => (screen.orientation as { lock?: (o: string) => Promise<void> })?.lock?.('landscape')).catch(() => {}); }}><Icon n={full ? 'unfull' : 'full'} /><span><b>{full ? 'ออกจากเต็มจอ' : 'เต็มจอแนวนอน'}</b><small>{full ? 'กลับมาแนวตั้งได้' : 'โต๊ะกว้างขึ้นเมื่อถือเครื่องแนวนอน'}</small></span></button>}
-      <button onClick={() => { s.edit((x) => { x.sim.realistic = !x.sim.realistic; }); }}><Icon n={b.sim.realistic ? 'ok' : 'graph'} /><span><b>{b.sim.realistic ? 'โหมดสมจริง เปิดอยู่' : 'โหมดสมจริง'}</b><small>คิดค่าคลาดเคลื่อน ความต้านทานสาย และสวิตช์เด้ง</small></span></button>
-      <button onClick={() => { setMenu(false); useLab.setState({ arrange: !s.arrange }); }}><Icon n="move" /><span><b>{s.arrange ? 'เลิกจัดเครื่องมือ' : 'จัดตำแหน่งเครื่องมือ'}</b><small>ลากเครื่องมือไปวางตรงไหนก็ได้บนโต๊ะ</small></span></button>
+      <button onClick={() => { s.edit((x) => { x.sim.realistic = !x.sim.realistic; }); }}><Icon n={b.sim.realistic ? 'ok' : 'graph'} /><span><b>{b.sim.realistic ? 'ค่าคลาดเคลื่อนของจริง เปิดอยู่' : 'ค่าคลาดเคลื่อนของจริง'}</b><small>คิดค่าคลาดเคลื่อน ความต้านทานสาย และสวิตช์เด้ง</small></span></button>
+      <div className="assist" role="radiogroup" aria-label="การช่วยเหลือ"><b>การช่วยเหลือ</b><span className="pick">{ASSIST.map(([k, t]) => <button key={k} role="radio" aria-checked={as === k} className={as === k ? 'on' : ''} disabled={fixed && k !== 'exam'} onClick={() => s.patch((q) => { q.assist = k; })}>{t}</button>)}</span><small>{ASSIST.find((x) => x[0] === as)![2]}{fixed ? ' โหมดนี้เปลี่ยนไม่ได้ระหว่างสอบ' : ''}</small></div>
+      <button onClick={() => { setMenu(false); useLab.setState({ arrange: !s.arrange }); }}><Icon n="move" /><span><b>{s.arrange ? 'เลิกจัดเครื่องมือ' : 'จัดตำแหน่งเครื่องมือ'}</b><small>ลากเพื่อย้าย แตะเพื่อหมุนหรือเก็บเข้าตู้</small></span></button>
       <button onClick={() => { setMenu(false); void ses.shot('bench'); }}><Icon n="camera" /><span><b>ถ่ายภาพโต๊ะ</b><small>เก็บลงสมุดบันทึก</small></span></button>
       <button onClick={() => { setMenu(false); show('doc'); }}><Icon n="sheet" /><span><b>เปิดเอกสาร</b><small>PDF รูปภาพ ข้อความ หรือ Markdown</small></span></button>
       <button onClick={() => { setMenu(false); useHud.setState({ hidden: true, panel: null }); }}><Icon n="hide" /><span><b>ซ่อนปุ่มทั้งหมด</b><small>เหลือแต่ห้องแล็บ กด H เพื่อสลับ</small></span></button>
       <button onClick={() => { setMenu(false); show('set'); }}><Icon n="gear" /><span><b>ตั้งค่า</b><small>กราฟิก เสียง และการสั่น</small></span></button>
       <button onClick={() => void reset()}><Icon n="reset" /><span><b>รีเซ็ตโต๊ะ</b><small>เริ่มวงจรใหม่ตั้งแต่ต้น</small></span></button></div></>}
-    {s.arrange && <div className="arr isle"><span>ลากเครื่องมือเพื่อย้าย</span><Btn small kind="main" onClick={() => useLab.setState({ arrange: false })}>เสร็จแล้ว</Btn></div>}
+    {s.arrange && <div className="arr isle"><span>ลากเครื่องเพื่อย้าย แตะเพื่อหมุนหรือเก็บ</span><Btn small kind="main" onClick={() => useLab.setState({ arrange: false })}>เสร็จแล้ว</Btn></div>}
   </header>;
 }
 function Cams() {
-  const cam = useLab((s) => s.cam), look = useLab((s) => s.look), floats = useHud((s) => s.floats), [open, setOpen] = useState(false);
+  const place = useLab((s) => s.project.bench.place), tools = INSTRUMENTS.filter((d) => !place[d.id].away), cam = useLab((s) => s.cam), look = useLab((s) => s.look), floats = useHud((s) => s.floats), [open, setOpen] = useState(false);
   useEffect(() => { useHud.setState({ hud: null }); }, [cam.seq]); // what the pointer was on has moved away
-  return <nav className="cams" aria-label="มุมมอง">{([['bench', 'มุมมองโต๊ะ', 'bench'], ['first', 'มุมมองคนยืน เดินด้วย WASD', 'first'], ['top', 'มองบอร์ดจากด้านบน', 'top']] as const).map(([m, t, i]) => <Btn key={m} icon={i} title={t} on={cam.mode === m} onClick={() => look(m)} />)}<hr />{INSTRUMENTS.map((d) => <Btn key={d.id} icon={d.icon} title={d.label} on={cam.mode === 'focus' && cam.focus === d.id} onClick={() => look('focus', d.id)} />)}<hr /><Btn icon="float" title="แผงควบคุมลอย" on={open || floats.length > 0} onClick={() => setOpen(!open)} />
-    {open && <><div className="veil" onClick={() => setOpen(false)} /><div className="menu picks"><h4>แผงควบคุมลอย</h4>{INSTRUMENTS.map((d) => { const on = floats.some((x) => x.id === d.id); return <button key={d.id} aria-pressed={on} onClick={() => { toggleFloat(d.id); setOpen(false); }}><Icon n={on ? 'ok' : d.icon} /><span><b>{d.label}</b></span></button>; })}</div></>}</nav>;
+  return <nav className="cams" aria-label="มุมมอง">{([['bench', 'มุมมองโต๊ะ', 'bench'], ['first', 'มุมมองคนยืน เดินด้วย WASD', 'first'], ['top', 'มองบอร์ดจากด้านบน', 'top']] as const).map(([m, t, i]) => <Btn key={m} icon={i} title={t} on={cam.mode === m} onClick={() => look(m)} />)}{tools.length > 0 && <hr />}{tools.map((d) => <Btn key={d.id} icon={d.icon} title={d.label} on={cam.mode === 'focus' && cam.focus === d.id} onClick={() => look('focus', d.id)} />)}<hr /><Btn icon="float" title="แผงควบคุมลอย" on={open || floats.length > 0} onClick={() => setOpen(!open)} />
+    {open && <><div className="veil" onClick={() => setOpen(false)} /><div className="menu picks"><h4>แผงควบคุมลอย</h4>{!tools.length && <p>ยังไม่มีเครื่องมือบนโต๊ะ</p>}{tools.map((d) => { const on = floats.some((x) => x.id === d.id); return <button key={d.id} aria-pressed={on} onClick={() => { toggleFloat(d.id); setOpen(false); }}><Icon n={on ? 'ok' : d.icon} /><span><b>{d.label}</b></span></button>; })}</div></>}</nav>;
 }
 function Tip() {
   const h = useHud((s) => s.hud), ref = useRef<HTMLSpanElement>(null);
   // slide back in when the words would run off the edge
   useLayoutEffect(() => { const e = ref.current; if (!e) return; e.style.marginLeft = '0'; const r = e.getBoundingClientRect(), out = r.right > innerWidth - 8 ? innerWidth - 8 - r.right : r.left < 8 ? 8 - r.left : 0; if (out) e.style.marginLeft = `${out}px`; });
-  return h ? <div className={`tip ${h.tone}${h.x > innerWidth * 0.55 ? ' flip' : ''}${matchMedia('(pointer: coarse)').matches || innerWidth < 760 ? ' up' : ''}`} style={{ transform: `translate(${h.x}px, ${h.y}px)` }}><span ref={ref}><b>{h.title}</b>{h.value && <em>{h.value}</em>}</span></div> : null;
+  const l = useHud((s) => !!s.loupe); return h && !l ? <div className={`tip ${h.tone}${h.x > innerWidth * 0.55 ? ' flip' : ''}${matchMedia('(pointer: coarse)').matches || innerWidth < 760 ? ' up' : ''}`} style={{ transform: `translate(${h.x}px, ${h.y}px)` }}><span ref={ref}><b>{h.title}</b>{h.value && <em>{h.value}</em>}</span></div> : null;
 }
 
 function HoldBar() {
-  const h = useLab((s) => s.hold), b = useLab((s) => s.project.bench), cancel = useLab((s) => s.cancel), rep = useLab((s) => s.repeat); if (!h) return null;
-  const p = h.kind !== 'end' ? b.parts.find((x) => x.id === h.id) : null;
-  return <div className="act-bar hold"><span><b>{p ? partLabel(p) : `เสียบสายปลายที่ ${(h as { end: number }).end + 1}`}</b><small>{h.kind === 'part' ? 'แตะรูบนบอร์ดเพื่อวาง' : h.kind === 'lead' ? 'แตะรูที่จะย้ายขาไป' : 'แตะรู ขั้ว หรือช่องเสียบ'}</small></span>{h.kind === 'part' && <Btn icon="rotate" title="หมุน (R)" onClick={() => ops.rotate()} />}<Btn onClick={cancel}>{rep && !h.fresh ? 'พอแล้ว' : 'ยกเลิก'}</Btn></div>;
+  const h = useLab((s) => s.hold), b = useLab((s) => s.project.bench), cancel = useLab((s) => s.cancel), fine = useHud((s) => s.fine), v = useHud((s) => s.hud); if (!h) return null; if (h.kind === 'end') return <EndBar />;
+  const p = b.parts.find((x) => x.id === h.id);
+  return <div className="act-bar hold"><span><b>{p && partLabel(p)}</b><small>{fine && v ? v.value : h.kind === 'part' ? 'แตะรูบนบอร์ดเพื่อวาง' : 'แตะรูที่จะย้ายขาไป'}</small></span>{h.kind === 'part' && <Btn icon="rotate" title="หมุน (R)" onClick={() => ops.rotate()} />}{fine && <Arrows />}<Btn onClick={cancel}>ยกเลิก</Btn></div>;
 }
 
 /** a steady voltage as it is, an alternating one as RMS; below a microvolt there is nothing to report but solver noise */
 const across = (s: Stat) => { const ac = Math.sqrt(Math.max(0, s.rms ** 2 - s.mean ** 2)), v = (x: number) => fmt(Math.abs(x) < 1e-6 ? 0 : x, 'V'); return ac > 0.02 * Math.abs(s.mean) && ac > 1e-6 ? `คร่อม ${v(s.rms)} RMS` : `คร่อม ${v(s.mean)}`; };
 function SelBar({ ses }: { ses: Session }) {
   const mode = useLab((s) => s.project.mode), sel = useLab((s) => s.sel), hold = useLab((s) => s.hold), b = useLab((s) => s.project.bench), { edit, remove } = useLab.getState(), f = useFrame(sel ? ses : null, 200);
-  if (!sel || hold) return null; const close = <Btn icon="x" small title="เลิกเลือก" onClick={() => useLab.setState({ sel: null })} />, del = <Btn icon="trash" small title="ถอดออก (Delete)" onClick={() => { remove(sel); fx.play('drop'); }} />;
+  if (!sel || hold) return null; if (sel.kind === 'device') return b.place[sel.id as DeviceId].away ? null : <DeviceCard id={sel.id as DeviceId} ses={ses} />; const close = <Btn icon="x" small title="เลิกเลือก" onClick={() => useLab.setState({ sel: null })} />, del = <Btn icon="trash" small title="ถอดออก (Delete)" onClick={() => { remove(sel); fx.play('drop'); }} />;
   if (sel.kind === 'cable') {
-    const c = b.cables.find((x) => x.id === sel.id); if (!c) return null;
-    return <div className="act-bar"><span><b>{{ jumper: 'สายจัมเปอร์', probe: 'โพรบสโคป', bncclip: 'สาย BNC ปากคีบ', testlead: 'สายวัดมิเตอร์', banana: 'สายบานานา', bnc: 'สาย BNC' }[c.kind]}</b><small>{c.ends.filter((e) => e.at).length} จาก {c.ends.length} ปลายเสียบอยู่</small></span>{c.kind === 'probe' && <span className="pick">{([1, 10] as const).map((a) => <button key={a} className={c.atten === a ? 'on' : ''} onClick={() => edit((n) => { n.cables.find((x) => x.id === c.id)!.atten = a; })}>{a}X</button>)}</span>}{del}{close}</div>;
+    const c = b.cables.find((x) => x.id === sel.id); return c ? <CableCard c={c} /> : null;
   }
   const test = mode === 'exam' || mode === 'trouble'; // there the user must measure
   const p = b.parts.find((x) => x.id === sel.id); if (!p) return null; const d = PARTS.get(p.type)!, ch = (o: Partial<Part>) => edit((n) => { const x = n.parts.find((y) => y.id === p.id)!; Object.assign(x, o); delete x.fault; });

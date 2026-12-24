@@ -5,9 +5,10 @@ import { mergeGeometries, mergeVertices } from 'three/examples/jsm/utils/BufferG
 
 export type V3 = [number, number, number];
 
-export function canvas(w: number, h: number) {
+/** `live`: drawn anew many times a second and sent to the graphics card each time. It is then kept in main memory, because fetching it back from the card for every upload costs far more than drawing it. */
+export function canvas(w: number, h: number, live = false) {
   const c = document.createElement('canvas'); c.width = w; c.height = h;
-  return { c, g: c.getContext('2d')! };
+  return { c, g: c.getContext('2d', live ? { willReadFrequently: true } : undefined)! as CanvasRenderingContext2D };
 }
 export function texture(c: HTMLCanvasElement, srgb = true) {
   const t = new THREE.CanvasTexture(c);
@@ -59,8 +60,8 @@ export const MAT = {
 };
 
 /** how finely edges are rounded; set by the picture quality before a scene is built */
-let fine = { seg: 3, curve: 12, bevel: 2 };
-export const setDetail = (q: 'low' | 'medium' | 'high' | 'ultra') => { fine = q === 'low' ? { seg: 1, curve: 5, bevel: 1 } : q === 'medium' ? { seg: 2, curve: 8, bevel: 1 } : { seg: 3, curve: 12, bevel: 2 }; };
+let fine = { seg: 3, curve: 12, bevel: 2 }, simple = false;
+export const setDetail = (q: 'low' | 'medium' | 'high' | 'ultra') => { simple = q === 'low' || q === 'medium'; fine = q === 'low' ? { seg: 1, curve: 5, bevel: 1 } : q === 'medium' ? { seg: 2, curve: 8, bevel: 1 } : { seg: 3, curve: 12, bevel: 2 }; };
 export const box = (w: number, h: number, d: number, r = 0.15, seg = 3): THREE.BufferGeometry => new RoundedBoxGeometry(w, h, d, Math.min(seg, fine.seg), Math.min(r, w / 2, h / 2, d / 2));
 export const cyl = (r1: number, r2: number, h: number, seg = 24, open = false) => new THREE.CylinderGeometry(r1, r2, h, seg, 1, open);
 export const lathe = (pts: [number, number][], seg = 32) => new THREE.LatheGeometry(pts.map(([x, y]) => new THREE.Vector2(x, y)), seg);
@@ -165,6 +166,18 @@ export function flatten(root: THREE.Object3D, moving: THREE.Object3D[] = []) {
     const gs = l.map((m) => { const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); if (!g.attributes.uv) g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2)); return g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld)); });
     const one = new THREE.Mesh(mergeVertices(mergeGeometries(gs)!, 1e-5), l[0].material), a = l[0]; one.castShadow = a.castShadow; one.receiveShadow = a.receiveShadow; one.renderOrder = a.renderOrder; one.userData = { ...a.userData };
     for (const g of gs) g.dispose(); for (const m of l) { m.removeFromParent(); if (!m.userData.shared) m.geometry.dispose(); } root.add(one);
+  }
+}
+const cast = { metal: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 1, roughness: 0.3 }), plain: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0, roughness: 0.46 }) };
+/** On the two lower picture settings the pieces directly inside `g` are joined to one of metal and one of everything else, with their colours in the vertices and
+ *  without the fine grain. A bench with many cables then takes far fewer draw calls. */
+export function fuse(g: THREE.Object3D) {
+  if (!simple) return; const sets = { metal: [] as THREE.Mesh[], plain: [] as THREE.Mesh[] };
+  for (const o of g.children) { const m = o as THREE.Mesh, k = m.material as THREE.MeshStandardMaterial; if (m.isMesh && k.type === 'MeshStandardMaterial' && !k.map && !k.transparent && !m.userData.moves) sets[k.metalness > 0.5 ? 'metal' : 'plain'].push(m); }
+  for (const key of ['metal', 'plain'] as const) {
+    const l = sets[key]; if (l.length < 2) continue;
+    const gs = l.map((m) => { m.updateMatrix(); const q = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone(), n = q.attributes.position.count, c = (m.material as THREE.MeshStandardMaterial).color, col = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(col, i * 3); for (const k of Object.keys(q.attributes)) if (k !== 'position' && k !== 'normal') q.deleteAttribute(k); q.setAttribute('color', new THREE.BufferAttribute(col, 3)); return q.applyMatrix4(m.matrix); });
+    const one = new THREE.Mesh(mergeVertices(mergeGeometries(gs)!, 1e-5), cast[key]); one.castShadow = one.receiveShadow = true; for (const q of gs) q.dispose(); for (const m of l) { m.removeFromParent(); if (!m.userData.shared) m.geometry.dispose(); } g.add(one);
   }
 }
 export function dispose(o: THREE.Object3D) { o.traverse((x) => { const m = x as THREE.Mesh; if (m.isMesh && !m.userData.shared) m.geometry.dispose(); }); }

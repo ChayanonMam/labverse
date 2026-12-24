@@ -57,4 +57,5 @@ function Window({ f, ses, top }: { f: Float; ses: Session; top: boolean }) {
     <div className="fbody">{d.mirror && <Mirror d={d} />}{GROUPS[d.id].map((g, i) => { const ids = typeof g.ids === 'function' ? g.ids(b) : g.ids, cs = ids.map((x) => d.controls.find((c) => c.id === x)).filter((c): c is Control => !!c); return <div key={i} className="fg">{g.title && <h4>{g.title}</h4>}<div className={g.look}>{cs.map((c) => (g.look === 'knobs' ? <Knob key={c.id} w={w} c={c} /> : <Key key={c.id} w={w} c={c} look={g.look} />))}</div></div>; })}</div>
   </section>;
 }
-export function Floats({ ses }: { ses: Session }) { const l = useHud((s) => s.floats); return <>{INSTRUMENTS.map((i) => { const k = l.findIndex((f) => f.id === i.id); return k < 0 ? null : <Window key={i.id} f={l[k]} ses={ses} top={k === l.length - 1} />; })}</>; }
+/** panels of instruments that are on the bench */
+export function Floats({ ses }: { ses: Session }) { const all = useHud((s) => s.floats), place = useLab((s) => s.project.bench.place), l = all.filter((f) => !place[f.id as DeviceId].away); return <>{INSTRUMENTS.map((i) => { const k = l.findIndex((f) => f.id === i.id); return k < 0 ? null : <Window key={i.id} f={l[k]} ses={ses} top={k === l.length - 1} />; })}</>; }

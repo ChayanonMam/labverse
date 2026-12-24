@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { CableModel } from '../src/labs/electronics/scene/cables';
+import type { Solid } from '../src/labs/electronics/scene/rope';
 import type { Cable } from '../src/labs/electronics/core/types';
 
 // the connectors want textures drawn on a canvas; nothing here looks at them
@@ -11,7 +12,7 @@ const pixels = new Uint8ClampedArray(4 * 512 * 512), nothing: unknown = new Prox
 const up = new THREE.Vector3(0, 1, 0), pose = (x: number, y: number, z: number) => ({ pos: new THREE.Vector3(x, y, z), dir: up.clone() });
 const cable = (id: string, kind: Cable['kind'], n: number) => ({ id, kind, color: '#c02a2a', ends: Array.from({ length: n }, () => ({ at: null })) }) as unknown as Cable;
 /** a table with a hard edge in the middle: the ledge throws a cable out as soon as it falls in, so it never settles by itself */
-const ledge = (p: THREE.Vector3, r: number) => { const h = Math.sin(p.x * 9) > 0 ? 1.4 : 0; if (p.y < h + r) p.y = h + r; };
+const ledge: Solid = (p, r) => { const h = Math.sin(p.x * 9) > 0 ? 1.4 : 0; if (p.y >= h + r) return false; p.y = h + r; return true; };
 const steps = (m: CableModel, floor = ledge) => { let n = 0; while (m.step(floor) && n < 2000) n++; return n; };
 
 describe('cable bodies', () => {
@@ -20,5 +21,21 @@ describe('cable bodies', () => {
   });
   it('moves again when an end is moved', () => {
     const m = new CableModel(cable('c', 'testlead', 2)); m.place([pose(-6, 2, 0), pose(6, 2, 0)]); steps(m); expect(m.step(ledge)).toBe(false); m.place([pose(-6, 2, 0), pose(9, 2, 4)]); expect(m.step(ledge)).toBe(true);
+  });
+  // over an instrument: a box 9 cm high standing on the table
+  const box = { x0: -22, x1: 14, z0: -3, z1: 24, top: 9 }, bench: Solid = (p, r) => {
+    let hit = false; if (p.y < r) { p.y = r; hit = true; } if (p.x <= box.x0 - r || p.x >= box.x1 + r || p.z <= box.z0 - r || p.z >= box.z1 + r || p.y >= box.top + r) return hit;
+    const up = box.top + r - p.y, back = p.z - box.z0 + r; if (back < up) p.z -= back; else p.y += up; return true;
+  };
+  it.each([['testlead', 2, 90], ['banana', 2, 90], ['bnc', 2, 90], ['probe', 3, 100], ['bncclip', 3, 100]] as const)('%s laid over an instrument keeps its length and its ends, goes through nothing and has no sharp corner', (kind, n, len) => {
+    const m = new CableModel(cable('c', kind, n)), ends = [pose(-6, 2, -14), pose(-4, 11, 14), pose(4, 11, 17)].slice(0, n); m.place(ends, { len }); steps(m, bench); expect(m.moving).toBe(false);
+    for (const r of m.ropes) {
+      let long = 0, deep = 0, bend = 99; const at = (k: number) => new THREE.Vector3().fromArray(r.x, k * 3);
+      for (let k = 1; k < r.n; k++) long += at(k).distanceTo(at(k - 1));
+      for (let k = 2; k < r.n - 2; k++) { const q = at(k); deep = Math.max(deep, -q.y); if (q.x > box.x0 && q.x < box.x1 && q.z > box.z0 && q.z < box.z1) deep = Math.max(deep, Math.min(box.top - q.y, q.z - box.z0, box.z1 - q.z, q.x - box.x0, box.x1 - q.x)); const u = at(k).sub(at(k - 1)), v = at(k + 1).sub(at(k)); bend = Math.min(bend, r.seg / Math.max(1e-6, u.angleTo(v))); }
+      expect(long / r.len).toBeGreaterThan(0.95); expect(long / r.len).toBeLessThan(1.05); expect(deep).toBeLessThan(0.05); expect(bend).toBeGreaterThan(1);
+      if (r.a) expect(at(0).distanceTo(new THREE.Vector3().copy(r.a.pos as THREE.Vector3))).toBeLessThan(0.01); if (r.b) expect(at(r.n - 1).distanceTo(new THREE.Vector3().copy(r.b.pos as THREE.Vector3))).toBeLessThan(0.01);
+    }
+    m.dispose();
   });
 });

@@ -3,7 +3,8 @@
 import type { Bench, Part, PointId } from '../core/types';
 import { PARTS, fmt } from '../core/parts';
 import { type Nets, buildNets } from '../core/netlist';
-import { groupOf, pointLabel } from '../core/points';
+import { groupOf, leadPoint, pointLabel } from '../core/points';
+import { mated } from '../core/types';
 import type { Net, NetPart } from './format';
 
 /** parts whose pins can be swapped end for end */
@@ -32,10 +33,12 @@ export function describe(p: NetPart): string {
 }
 
 export function matchCircuit(b: Bench, circuit: NetPart[]): Match {
-  const n = idealNets(b), live = b.parts.filter((p) => p.pins.some(Boolean));
+  const n = idealNets(b), held = new Set(b.cables.flatMap((c) => c.ends.filter(mated).map((e) => e.at)));
+  // where a leg is: in a hole, or in the air with a clip on it
+  const leg = (p: Part, i: number): PointId | null => p.pins[i] ?? (held.has(leadPoint(p.id, i)) ? leadPoint(p.id, i) : null), live = b.parts.filter((p) => p.pins.some((_, i) => leg(p, i)));
   // where every conductor can be touched
   const spot = new Map<string, PointId>(), see = (p: PointId | null) => { if (p) { const r = n.find(groupOf(p)); if (!spot.has(r)) spot.set(r, p); } };
-  for (const p of live) p.pins.forEach(see); for (const c of b.cables) c.ends.forEach((e) => see(e.at));
+  for (const p of live) p.pins.forEach((_, i) => see(leg(p, i))); for (const c of b.cables) c.ends.forEach((e) => { if (mated(e)) see(e.at); });
   const fixed = [...new Set(circuit.flatMap((p) => p.pins).filter((x) => x && isFixed(x)))], net = new Map<Net, string>(), taken = new Map<string, Net>();
   const fail = (why: string): Match => ({ ok: false, at: new Map(), matched: 0, total: circuit.length, why, used: [] });
   for (const f of fixed) {
@@ -43,7 +46,7 @@ export function matchCircuit(b: Bench, circuit: NetPart[]): Match {
     if (o && !(/^(m\.gnd\d?|earth)$/.test(o) && /^(m\.gnd\d?|earth)$/.test(f)) && groupOf(o) !== groupOf(f)) return fail(`${netName(o)} กับ ${netName(f)} ถูกต่อถึงกัน`);
     taken.set(r, f);
   }
-  const pinNets = new Map<string, (string | null)[]>(live.map((p) => [p.id, p.pins.map((h) => (h ? n.find(groupOf(h)) : null))]));
+  const pinNets = new Map<string, (string | null)[]>(live.map((p) => [p.id, p.pins.map((_, i) => { const h = leg(p, i); return h ? n.find(groupOf(h)) : null; })]));
   const fits = (p: Part, q: NetPart) => { if (![q.t].flat().includes(p.type) || p.damaged) return false; const v = p.value ?? PARTS.get(p.type)!.def; if (q.v !== undefined && !(v !== undefined && Math.abs(v / q.v - 1) < 0.011)) return false; return !q.variant || (p.variant ?? PARTS.get(p.type)!.variants?.[0].key) === q.variant; };
   // the rarest and best-anchored element first keeps the search short
   const order = circuit.map((q, i) => ({ q, i, w: live.filter((p) => fits(p, q)).length * 10 - q.pins.filter((x) => x && isFixed(x)).length }));

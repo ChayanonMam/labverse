@@ -9,6 +9,7 @@ import { deleteBlob, onWork, putBlob, saveProject } from '@sdk';
 import { create } from 'zustand';
 import { fx } from './fx';
 import { ops } from './ops';
+import { assistOf } from './project';
 import { useLab } from './store';
 
 /** what the top bar says about saving */
@@ -48,21 +49,30 @@ export class Session {
     Object.assign(ops, mine);
     // the next lab may already be open when this one finishes closing: take back only our own keys
     this.off.push(() => { for (const k of Object.keys(mine) as (keyof typeof mine)[]) if (ops[k] === mine[k]) ops[k] = () => {}; });
-    const hide = () => { if (document.hidden) { fx.silence(); void this.save().catch(() => {}); } }; document.addEventListener('visibilitychange', hide); this.off.push(() => document.removeEventListener('visibilitychange', hide));
+    const hide = () => { if (document.hidden) { fx.silence(); void this.save(true).catch(() => {}); } }; document.addEventListener('visibilitychange', hide); this.off.push(() => document.removeEventListener('visibilitychange', hide));
   }
   /** send the present bench to the simulator now */
   push() { clearTimeout(this.timer); this.timer = 0; this.sim.send({ t: 'bench', bench: useLab.getState().project.bench }); }
 
-  /** write the project if it changed; rejects, and says so on screen, when the device refuses */
-  save(): Promise<void> {
-    clearTimeout(this.saver); this.saver = 0; const s = useLab.getState(), at = s.dirty; if (at === this.asked) return this.saving; this.asked = at;
+  /** how the cables lie cannot be told yet: one is in the hand or still moving, or there is no scene */
+  private get restless() { return !!useLab.getState().hold || !this.world?.hands.calm; }
+  /** an edit is written within a second, but a cable takes up to four to come to rest: write once more when they lie still */
+  private later() { clearTimeout(this.calmer); if (!this.gone) this.calmer = window.setTimeout(() => { if (this.restless) this.later(); else void this.save().catch(() => {}); }, 700); }
+  private calmer = 0; private owed = false; private gone = false;
+
+  /** write the project if it changed; rejects, and says so on screen, when the device refuses. `leaving`: there is no time to wait for the cables */
+  save(leaving = false): Promise<void> {
+    clearTimeout(this.saver); this.saver = 0; const s = useLab.getState(), at = s.dirty; if (at === this.asked && (!this.owed || this.gone)) return this.saving; this.asked = at;
+    if (leaving && !s.hold) this.world?.hands.rest(); this.owed = this.restless; if (this.owed) this.later();
     // a wire in the hand is not part of the circuit yet: store the bench as it was before
-    const p = s.hold && s.before ? { ...s.project, bench: { ...s.before, trainer: s.project.bench.trainer, scope: s.project.bench.scope, gen: s.project.bench.gen, meter: s.project.bench.meter } } : s.project;
+    // how the cables lie is known only to the 3D scene
+    const ropes = s.hold || !this.world ? s.project.ropes : this.world.hands.shapes(), base = { ...s.project, ropes };
+    const p = s.hold && s.before ? { ...base, bench: { ...s.before, trainer: s.project.bench.trainer, scope: s.project.bench.scope, gen: s.project.bench.gen, meter: s.project.bench.meter } } : base;
     const run = this.saving.catch(() => {}).then(() => saveProject(p)).then(() => { this.saved = at; if (useLab.getState().dirty === at) useSaved.setState({ state: 'saved', at: Date.now() }); }, (e: Error) => { this.asked = -1; useSaved.setState({ state: 'failed' }); useLab.getState().toast({ kind: 'bad', text: 'บันทึกโปรเจกต์ไม่สำเร็จ', sub: why(e) }); throw e; });
     this.saving = run; run.catch(() => {}); return run;
   }
   private async autoscale() {
-    const { toast, edit, project } = useLab.getState(); this.push();
+    const { toast, edit, project } = useLab.getState(); if (assistOf(project) === 'exam') { toast({ kind: 'info', text: 'โหมดสอบปิด Auto Scale', sub: 'ตั้ง Volts/Div, Time/Div และทริกเกอร์เอง' }); return; } this.push();
     try { const r = await this.sim.survey(), n = autoSetup(project.bench.scope, r); if (n) { edit((b) => { b.scope = { ...n, menu: b.scope.menu, hide: b.scope.hide, meas: b.scope.meas, cursor: b.scope.cursor }; }); } else toast({ kind: 'warn', text: 'Auto Scale ไม่พบสัญญาณ', sub: 'ตรวจว่าโพรบเสียบที่ CH และแตะจุดวัดอยู่' }); } catch (e) { toast({ kind: 'bad', text: 'Auto Scale ไม่สำเร็จ', sub: (e as Error).message }); }
   }
   /** keep a picture in the notebook */
@@ -82,5 +92,5 @@ export class Session {
     for (const id of list) { const [k, c] = id.split(':'), v = f.meas[+c]?.[k as (typeof measKeys)[number]]; if (v === undefined || !Number.isFinite(v)) continue; s.addRow({ label: `CH${+c + 1} ${MNAME[k]}`, unit: MUNIT[k], source: 'sim', value: +v.toPrecision(5) }); n++; }
     s.toast(n ? { kind: 'good', text: `บันทึกค่าจากสโคป ${n} รายการ` } : { kind: 'warn', text: 'ยังไม่มีค่าที่วัดได้บนสโคป' });
   }
-  dispose() { void this.save().catch(() => {}); clearTimeout(this.timer); for (const f of this.off) f(); fx.silence(); this.sim.dispose(); }
+  dispose() { this.gone = true; clearTimeout(this.calmer); void this.save().catch(() => {}); clearTimeout(this.timer); for (const f of this.off) f(); fx.silence(); this.sim.dispose(); }
 }

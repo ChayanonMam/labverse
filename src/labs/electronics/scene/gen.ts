@@ -60,7 +60,7 @@ export function makeGen(res: number): Device {
   F.stand(body, FOOT, D / 2 + 0.05, LEAN);
   P.add(mesh(slab(roundRect(W - 0.5, H - 0.2, 0.9), 0.9, 0.16, 3), shell, [0, -0.9, 0]));
   const face = new THREE.Mesh(new THREE.PlaneGeometry(W - 1.5, H - 0.6).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ map: (() => { const t = print(res); t.repeat.set((W - 1.5) / W, (H - 0.6) / H); t.offset.set(0.75 / W, 0.3 / H); return t; })(), roughness: 0.55 })); face.position.y = 0.012; face.receiveShadow = true; P.add(face);
-  const { c, g } = canvas(LW, LH), scr = screen(9.6, 5.44, c); F.put(mesh(box(10.1, 0.12, 5.95, 0.06), MAT.gloss('#050607', 0.2)), 8.35, 5.0, 0.04); F.put(scr.o, 8.35, 5.0, 0.108);
+  const { c, g } = canvas(LW, LH, true), scr = screen(9.6, 5.44, c); F.put(mesh(box(10.1, 0.12, 5.95, 0.06), MAT.gloss('#050607', 0.2)), 8.35, 5.0, 0.04); F.put(scr.o, 8.35, 5.0, 0.108);
   let boot = 0, was = false, shown: unknown = null, bl = false;
 
   const on = (f: (b: Bench) => void) => (b: Bench) => { if (S(b).power) f(b); };

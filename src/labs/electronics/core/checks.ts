@@ -1,12 +1,13 @@
 // Safety and wiring checks. They read the bench and the solved values; they never change either.
 import type { Bench, PointId } from './types';
-import { PARTS, partLabel } from './parts';
-import { CABLE_ENDS, groupOf, pointLabel } from './points';
+import { PARTS, fmt, partLabel } from './parts';
+import { mated } from './types';
+import { CABLE_ENDS, CABLE_INFO, groupOf, pointLabel } from './points';
 import { RANGE } from './meterRanges';
 import { type Nets, SUPPLY_LIMIT, SUPPLY_R, buildNets } from './netlist';
 import type { Frame } from '../engine/protocol';
 
-export interface Issue { key: string; level: 'bad' | 'warn' | 'info'; title: string; text: string; part?: string; cable?: string }
+export interface Issue { key: string; level: 'bad' | 'warn' | 'info'; title: string; text: string; part?: string; cable?: string; /** value the one-tap remedy sets */ set?: number }
 const RAIL = ['+5 V', '−5 V', '0…+15 V', '0…−15 V'];
 
 export function checkBench(b: Bench, f: Frame | null): Issue[] {
@@ -33,12 +34,19 @@ export function checkBench(b: Bench, f: Frame | null): Issue[] {
   // probes and earth reference
   for (const c of b.cables) {
     const [a, t, g] = c.ends;
-    if ((c.kind === 'probe' || c.kind === 'bncclip') && a.at && t.at) {
+    c.ends.forEach((e, i) => { if (e.at && e.loose) add(`lock${c.id}:${i}`, 'warn', `หัว BNC ที่ ${pointLabel(e.at)} ยังไม่ล็อก`, 'หมุนปลอกจนสุดก่อน หน้าสัมผัสจึงจะถึงกัน', { cable: c.id }); });
+    if ((c.kind === 'probe' || c.kind === 'bncclip') && mated(a) && t.at) {
       const inst = a.at.startsWith('s.') || a.at.startsWith('g.');
-      if (!g.at && inst && !b.cables.some((o) => o !== c && o.ends[2]?.at && o.ends[0].at && !o.ends[0].at.startsWith('m.') && n.degree.has(net(o.ends[2].at)))) add(`gnd${c.id}`, 'warn', `${CABLE_ENDS[c.kind][0].label} ที่ ${pointLabel(a.at)} ยังไม่ต่อกราวด์`, 'เครื่องวัดกับวงจรไม่มีจุดอ้างอิงร่วมกัน ค่าที่เห็นจึงเชื่อถือไม่ได้', { cable: c.id });
+      if (!g.at && inst && !b.cables.some((o) => o !== c && o.ends[2]?.at && mated(o.ends[0]) && !o.ends[0].at.startsWith('m.') && n.degree.has(net(o.ends[2].at)))) add(`gnd${c.id}`, 'warn', `${CABLE_ENDS[c.kind][0].label} ที่ ${pointLabel(a.at)} ยังไม่ต่อกราวด์`, 'เครื่องวัดกับวงจรไม่มีจุดอ้างอิงร่วมกัน ค่าที่เห็นจึงเชื่อถือไม่ได้', { cable: c.id });
     }
-    const ch = /^s\.ch(\d)$/.exec(a.at ?? ''); if (c.kind === 'probe' && ch && b.scope.power) { const k = b.scope.ch[+ch[1] - 1]; if (k.on && k.probe !== c.atten) add(`att${c.id}`, 'warn', `CH${ch[1]} ตั้ง Probe ${k.probe}X แต่โพรบอยู่ที่ ${c.atten}X`, `แรงดันบนจอผิดไป ${k.probe > c.atten! ? k.probe / c.atten! : c.atten! / k.probe} เท่า ปรับสวิตช์ที่โพรบหรือเมนูช่องให้ตรงกัน`, { cable: c.id }); }
-    if (c.ends.filter((e) => e.at).length === 1 && c.kind === 'jumper') add(`open${c.id}`, 'info', 'สายต่อค้างปลายเดียว', `ปลายที่เสียบอยู่: ${pointLabel(c.ends.find((e) => e.at)!.at!)}`, { cable: c.id });
+    const ch = /^s\.ch(\d)$/.exec(mated(a) ? a.at : ''); if (c.kind === 'probe' && ch && b.scope.power) { const k = b.scope.ch[+ch[1] - 1]; if (k.on && k.probe !== c.atten) add(`att${c.id}`, 'warn', `CH${ch[1]} ตั้ง Probe ${k.probe}X แต่โพรบอยู่ที่ ${c.atten}X`, `แรงดันบนจอผิดไป ${k.probe > c.atten! ? k.probe / c.atten! : c.atten! / k.probe} เท่า ปรับสวิตช์ที่โพรบหรือเมนูช่องให้ตรงกัน`, { cable: c.id }); }
+    if (c.ends.filter((e) => e.at).length === 1 && c.ends.length === 2 && c.kind !== 'testlead') add(`open${c.id}`, 'info', `${CABLE_INFO[c.kind].th}ต่อค้างปลายเดียว`, `ปลายที่เสียบอยู่: ${pointLabel(c.ends.find((e) => e.at)!.at!)}`, { cable: c.id });
+  }
+  // a picture that runs or a screen that stays empty: say why the trigger does not fire
+  const sc = b.scope, fs = f?.scope; if (sc.power && fs && sc.run !== 'stop' && (fs.status === 'Auto' || fs.status === 'Ready')) {
+    const n = `CH${sc.trig.src + 1}`, g = fs.src, effect = sc.trig.mode === 'auto' ? 'จอจึงเก็บภาพเองตามเวลาและคลื่นไม่อยู่นิ่ง' : 'จอจึงค้างรอ';
+    if (!g) add('trigsrc', 'warn', `ทริกเกอร์รอสัญญาณจาก ${n} ที่ยังไม่มีสาย`, `${effect} เลือก Source ในเมนู Trigger ให้ตรงกับช่องที่ใช้`);
+    else if (g.max - g.min > 0.3 * sc.ch[sc.trig.src].vdiv && (sc.trig.level >= g.max || sc.trig.level <= g.min)) add('trig', 'warn', `ระดับทริกเกอร์อยู่นอกสัญญาณของ ${n}`, `ตั้งไว้ ${fmt(sc.trig.level, 'V')} สัญญาณอยู่ระหว่าง ${fmt(g.min, 'V')} ถึง ${fmt(g.max, 'V')} ${effect}`, { set: +((g.max + g.min) / 2).toPrecision(4) });
   }
   if (!b.meter.fuse) add('fuse', 'bad', 'ฟิวส์มิเตอร์ขาด', 'กระแสเกิน 0.5 A ในย่านวัดกระแสหรือโอห์ม เปลี่ยนฟิวส์ได้ที่เมนูมิเตอร์');
   const r = RANGE.get(b.meter.range)!, m = st?.dmm;

@@ -89,7 +89,7 @@ export class Judge {
       if (c.k === 'seq') {
         const p = need(pts(c.out.map((o) => [o, G]))); if (!p) return no('ยังต่อเอาต์พุตไม่ครบ');
         const r = await run(this.b, c.steps.map((s) => ({ set: s.set, settle: 3e-4, window: 1e-4 })), p);
-        for (let i = 0; i < c.steps.length; i++) { const got = c.out.map((_, j) => level(r[i][j]?.mean)).join(''), w = c.steps[i].want; if ([...w].some((q, j) => q !== 'x' && q !== got[j])) return no(`จังหวะที่ ${i + 1} (${Object.entries(c.steps[i].set).map(([k, v]) => `${swName(k)}=${v ? 1 : 0}`).join(' ')}) เอาต์พุต ${c.out.map(pointLabel).join(', ')} ได้ ${got} แต่ควรเป็น ${w}`); }
+        for (let i = 0; i < c.steps.length; i++) { const got = c.out.map((_, j) => level(r[i][j]?.mean)).join(''), w = c.steps[i].want; if ([...w].some((q, j) => q !== 'x' && q !== got[j])) return no(`จังหวะที่ ${i + 1} (${Object.entries(c.steps[i].set).map(([k, v]) => `${swName(k)}=${v ? 1 : 0}`).join(' ')}) เอาต์พุต ${c.out.map((x) => pointLabel(x)).join(', ')} ได้ ${got} แต่ควรเป็น ${w}`); }
         return yes;
       }
     } catch (x) { return no(`ตัวจำลองคำนวณวงจรนี้ไม่สำเร็จ: ${(x as Error).message}`); }

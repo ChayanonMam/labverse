@@ -16,7 +16,7 @@ async function handle(m: Req) {
   try {
     switch (m.t) {
       case 'bench': r.apply(m.bench); break;
-      case 'arm': r.acq.reset(); break;
+      case 'arm': r.acq.arm(); break;
       case 'force': r.acq.force = true; break;
       case 'forget': r.sim.forgetState(); (r.sim as any).deck = null; if (r.bench) r.apply(r.bench); break;
       case 'pause': r.running = !m.on; break;

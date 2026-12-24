@@ -1,13 +1,29 @@
 // Serializable state of a laboratory bench. Everything the user can move, plug, turn or press is here;
 // 3D objects, the netlist and the simulation are all derived from it.
 
-export type PointId = string; // breadboard hole, trainer socket, or instrument jack
+/** breadboard hole, trainer socket, instrument jack, or `@part.pin`: the bare leg of a component */
+export type PointId = string;
 
-export type Connector = 'pin' | 'clip' | 'banana' | 'bnc';
+/** pin: goes into a hole. clip and hook: close on bare metal. tip: a needle that only touches. */
+export type Connector = 'pin' | 'clip' | 'hook' | 'tip' | 'banana' | 'bnc';
 
-export type CableKind = 'jumper' | 'probe' | 'bncclip' | 'testlead' | 'banana' | 'bnc';
+export type CableKind = 'jumper' | 'probe' | 'bncclip' | 'testlead' | 'banana' | 'bnc' | 'croc' | 'grabber';
 
-export interface CableEnd { at: PointId | null; /** resting place on the desk when unplugged, cm */ rest?: [number, number, number] }
+/** One connector of a cable. Its identity is `cable.id:index` and never changes. Every flag is optional; none means plugged in properly. */
+export interface CableEnd {
+  at: PointId | null;
+  /** resting place on the desk when unplugged, cm */
+  rest?: [number, number, number];
+  /** BNC pushed on but not turned to its stop: the contacts do not meet yet */
+  loose?: true;
+  /** closed on the metal of a plug that is already in this hole, so it takes no hole itself */
+  over?: true;
+  /** the way it points when it lies on the desk, radians */
+  ry?: number;
+}
+/** the contacts of this connector really meet something */
+export const connections = (c: Cable): [number, PointId][] => c.ends.flatMap((e, i) => (e.at ? [[i, e.at] as [number, PointId]] : []));
+export const mated = (e: CableEnd | undefined): e is CableEnd & { at: PointId } => !!e?.at && !e.loose;
 
 export interface Cable {
   id: string;
@@ -19,6 +35,12 @@ export interface Cable {
   atten?: 1 | 10;
   /** troubleshooting fault: conductor broken inside the insulation */
   broken?: boolean;
+  /** which one of its kind, for telling several alike apart */
+  no?: number;
+  /** length of the flexible part, cm; none: cut to fit where it was placed */
+  len?: number;
+  /** the spring hook is off the probe: the needle can only touch */
+  bare?: boolean;
 }
 
 export interface Part {
@@ -55,7 +77,9 @@ export interface ScopeState {
   power: boolean;
   ch: ScopeChannel[];
   sdiv: number; hpos: number;          // s/div, trigger position in seconds from centre
-  trig: { src: number; level: number; slope: 'rise' | 'fall'; mode: 'auto' | 'normal' };
+  trig: { src: number; level: number; slope: 'rise' | 'fall' | 'both'; mode: 'auto' | 'normal'; /** s, 20 ns to 10 s */ holdoff: number };
+  /** rolling display, possible from 100 ms/div */
+  roll: boolean;
   run: 'run' | 'stop' | 'single';
   menu: string; sel: number;           // open menu and selected channel
   page: number; hide: boolean; mq: number; // menu page, menu hidden, measurement type being chosen
@@ -87,7 +111,7 @@ export interface SimSettings {
 
 export type DeviceId = 'trainer' | 'scope' | 'gen' | 'meter';
 /** position on the bench top, cm, and turn about the vertical axis in degrees */
-export interface Place { x: number; z: number; ry: number }
+export interface Place { x: number; z: number; ry: number; /** in the cupboard, not on the bench */ away?: boolean }
 
 export interface Bench {
   place: Record<DeviceId, Place>;
@@ -110,7 +134,7 @@ export const defaultTrainer = (): TrainerState => ({
 export const defaultScope = (): ScopeState => ({
   power: false,
   ch: [0, 1, 2, 3].map((i) => ({ on: i === 0, vdiv: 1, pos: 0, coupling: 'DC' as Coupling, probe: 10 as const, bw20: false, invert: false })),
-  sdiv: 2e-4, hpos: 0, trig: { src: 0, level: 0, slope: 'rise', mode: 'auto' }, run: 'run', menu: 'ch', sel: 0, page: 0, hide: false, mq: 0, zoom: 1,
+  sdiv: 2e-4, hpos: 0, trig: { src: 0, level: 0, slope: 'rise', mode: 'auto', holdoff: 2e-8 }, roll: false, run: 'run', menu: 'ch', sel: 0, page: 0, hide: false, mq: 0, zoom: 1,
   meas: [], cursor: { mode: 'off', a: -2, b: 2, src: 0, active: 0 }, acq: 'normal', math: { on: false, op: '-', a: 0, b: 1, vdiv: 1, pos: 0 },
 });
 const genCh = (): GenChannel => ({ on: false, wave: 'sine', freq: 1000, amp: 0.2, offset: 0, phase: 0, duty: 50, symmetry: 50, load: 'HighZ' });
@@ -120,6 +144,9 @@ export const defaultMeter = (): MeterState => ({ range: 'OFF', zero: 1, fuse: tr
 export const defaultPlace = (): Bench['place'] => ({
   trainer: { x: -4, z: 10, ry: 0 }, scope: { x: 17, z: -20, ry: -4 }, gen: { x: -22, z: -20, ry: 6 }, meter: { x: 27, z: 9, ry: -6 },
 });
+
+/** nothing on the bench; the instruments are in the cupboard */
+export const emptyBench = (): Bench => { const b = defaultBench(); for (const p of Object.values(b.place)) p.away = true; return b; };
 
 export const defaultBench = (): Bench => ({
   place: defaultPlace(),

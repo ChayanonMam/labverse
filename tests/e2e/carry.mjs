@@ -1,0 +1,20 @@
+// A wired project made by the published version, after the lab is updated on the same device: node tests/e2e/carry.mjs <old dist> [new dist]
+import { launch, sleep } from './chrome.mjs';
+import { inLab, ok, open, projects, test } from './kit.mjs';
+import { host } from './server.mjs';
+const [OLD, NEW = 'dist'] = process.argv.slice(2); if (!OLD) throw new Error('the old build is missing');
+const s = await host(OLD), b = await launch(), J = JSON.stringify;
+await test(async () => {
+  const p = await open(b, s.url); await p.size(1440, 900); await p.click('ดาวน์โหลดและเข้าแล็บ'); await inLab(p); await p.click('เริ่มทดลอง', 'button', 6000).catch(() => {});
+  await p.eval(`(() => { const s = lab.store.getState(); s.edit((b) => { b.trainer.power = b.scope.power = b.gen.power = true; Object.assign(b.gen.ch[0], { on: true, wave: 'sine', freq: 1000, amp: 2 }); b.meter.range = 'DCV10'; b.scope.ch[0].on = true;
+    const E = (...x) => x.map((at) => ({ at })); b.parts = [{ id: 'r1', type: 'resistor', value: 1000, tol: 1, pins: ['t1.20.c', 't1.26.c'] }, { id: 'r2', type: 'resistor', value: 1000, tol: 1, pins: ['t1.26.d', 't1.32.d'] }];
+    b.cables = [{ id: 'w1', kind: 'bncclip', color: '#c02a2a', ends: E('g.ch1', 't1.20.a', 'm.gnd1') }, { id: 'w2', kind: 'probe', color: '#ffe14a', atten: 10, ends: E('s.ch1', 't1.26.a', 'm.gnd2') }, { id: 'w3', kind: 'jumper', color: '#1c1e20', ends: E('t1.32.a', 'm.gnd3') }, { id: 'w4', kind: 'testlead', color: '#c02a2a', ends: E('d.pos', 'm.p5') }, { id: 'w5', kind: 'testlead', color: '#1c1e20', ends: E('d.com', 'm.gnd4') }, { id: 'w6', kind: 'probe', color: '#5bd6e6', atten: 10, ends: [{ at: null }, { at: null }, { at: null }] }]; }); s.patch((q) => { q.notes = 'ต่อไว้ตั้งแต่รุ่นเดิม'; }); })()`);
+  const read = () => p.eval(`(() => { const f = lab.sim.frame; return { vpp: +(f.scope.meas[0]?.vpp ?? 0).toFixed(2), freq: Math.round(f.scope.meas[0]?.freq ?? 0), volt: +(f.stats?.dmm?.mean ?? 0).toFixed(2), wires: lab.store.getState().project.bench.cables.map((c) => [c.id, c.kind, c.ends.map((e) => e.at)]) }; })()`), id = await p.eval('lab.store.getState().project.id');
+  const right = 'Math.abs((lab.sim.frame?.scope?.meas?.[0]?.vpp ?? 0) - 1) < 0.1'; await p.until(right, 20000, 'the wave in the old version'); await sleep(1500); const was = await read(); await p.eval('lab.ses.save()'); ok('the old version measures the circuit', was.freq > 950 && was.freq < 1050, J({ vpp: was.vpp, freq: was.freq, volt: was.volt })); await sleep(800);
+
+  s.dir = NEW; await p.goto(`${s.url}?2#/home`); await p.until('[...document.querySelectorAll("button")].some((x) => x.innerText.trim() === "อัปเดตแล็บ")', 40000, 'the update of the lab'); ok('the new lab version is offered', true); await p.click('อัปเดตแล็บ'); await p.until('![...document.querySelectorAll("button")].some((x) => x.innerText.trim() === "อัปเดตแล็บ") && !/กำลังดาวน์โหลด/.test(document.body.innerText)', 60000, 'the end of the update');
+  await p.eval(`window.lab = null; location.hash = "#/lab/${id}"`); await inLab(p); ok('the new version runs', await p.eval('!!lab.world.hands')); await p.until(right, 20000, 'the wave in the new version').catch(() => {}); await sleep(1500); const now = await read();
+  ok('every cable is on the same terminals', J(now.wires) === J(was.wires), J(now.wires.map((x) => x[2].join('-')))); ok('and the instruments read the same', Math.abs(now.vpp - was.vpp) < 0.05 && Math.abs(now.freq - was.freq) <= 5 && Math.abs(now.volt - was.volt) < 0.05, J({ vpp: now.vpp, freq: now.freq, volt: now.volt }));
+  ok('the instruments stand on the bench', await p.eval('Object.values(lab.store.getState().project.bench.place).every((x) => !x.away)')); ok('the plugs came along locked', await p.eval('lab.store.getState().project.bench.cables.every((c) => c.ends.every((e) => !e.loose))')); ok('the notes too', (await projects(p)).find((x) => x.id === id)?.notes === 'ต่อไว้ตั้งแต่รุ่นเดิม');
+  await sleep(2500); await p.shot('.toolchain/shots/carry.png'); ok('no errors in the page', !p.log.length, p.log.join(' | ').slice(0, 500));
+}, () => [() => b.close(), () => s.stop()]);

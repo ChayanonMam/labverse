@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { evaluate } from '../src/labs/electronics/engine/bench-eval';
 import type { Bench } from '../src/labs/electronics/core/types';
+import { Runner } from '../src/labs/electronics/engine/runner';
 import { TestBench } from './bench';
 
 let t: TestBench; beforeEach(async () => { t = await TestBench.create(); });
@@ -40,4 +41,18 @@ describe('HDG3000B outputs', () => {
     lead(); load('t0.1.b', 't0.9.b', 50); const v = (load: 'HighZ' | '50') => { const s = at('t0.1.c', 't0.9.c', (b) => Object.assign(b.gen.ch[0], { on: true, wave: 'sine', freq: 1000, amp: 2, offset: 0, load }), 2e-3, 2e-2); return s.max - s.min; }; near(v('HighZ'), 1, 0.02); near(v('50'), 2, 0.04);
   });
   it('an output that is switched off drives nothing', () => { lead(); load('t0.1.b', 't0.9.b', 1000); const s = at('t0.1.c', 't0.9.c', (b) => Object.assign(b.gen.ch[0], { on: false, freq: 1000, amp: 10 })); near(s.max - s.min, 0, 1e-3); });
+});
+
+describe('one clock for outputs that belong together', () => {
+  // whatever is switched, wired or turned while the bench runs, the phase set on the panel is the phase between the outputs
+  const live = () => { const r = new Runner(t.sim, () => {}); r.ratio = 1; return (n = 9) => { r.apply(structuredClone(t.b)); let f; for (let k = 0; k < n; k++) { r.advance(0.0331, 400); f = r.frame().scope!; } return f!.meas[1]?.phase ?? NaN; }; };
+  it('both channels of the HDG3000B, in any order of doing things', () => {
+    t.b.scope.power = t.b.gen.power = true; const g = t.b.gen.ch, go = live(); Object.assign(g[0], { on: true, freq: 1000, amp: 2 }); Object.assign(t.b.scope.ch[0], { on: true, probe: 1, vdiv: 1 }); t.cable('bnc', ['g.ch1', 's.ch1']); go(13);
+    t.cable('bnc', ['g.ch2', 's.ch2']); Object.assign(g[1], { on: true, wave: 'sine', freq: 1000, amp: 4, phase: 90 }); Object.assign(t.b.scope.ch[1], { on: true, probe: 1, vdiv: 2, pos: 0 }); near(go(), 90, 0.5, 'switched on later');
+    g[1].phase = -45; near(go(), -45, 0.5, 'phase turned'); g[0].freq = 1370; go(); g[0].freq = 1000; near(go(), -45, 0.5, 'frequency away and back'); g[0].on = false; go(); g[0].on = true; near(go(), -45, 0.5, 'off and on'); g[0].wave = 'square'; go(); g[0].wave = 'sine'; near(go(), -45, 0.5, 'another wave and back');
+  });
+  it('the TTL output of the M21 with its wave', () => {
+    t.b.scope.power = true; t.b.trainer.fgFreq = 1000; t.b.trainer.fgAmp = 4; const go = live(); t.cable('probe', ['s.ch1', 'm.fg', 'm.gnd1'], { atten: 10 }); Object.assign(t.b.scope.ch[0], { on: true, probe: 10, vdiv: 1 }); go(14);
+    t.cable('probe', ['s.ch2', 'm.ttl', 'm.gnd2'], { atten: 10 }); Object.assign(t.b.scope.ch[1], { on: true, probe: 10, vdiv: 2, pos: -1 }); near(go(), 0, 1.5, 'wired later'); t.b.trainer.fgFreq = 1700; near(go(), 0, 2.5, 'frequency turned');
+  });
 });
