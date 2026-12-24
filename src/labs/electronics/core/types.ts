@@ -1,7 +1,7 @@
 // Serializable state of a laboratory bench. Everything the user can move, plug, turn or press is here;
 // 3D objects, the netlist and the simulation are all derived from it.
 
-/** breadboard hole, trainer socket, instrument jack, or `@part.pin`: the bare leg of a component */
+/** breadboard hole, trainer socket, instrument jack, `@part.pin`: the bare leg of a component, or `@cable:end`: the bare metal of another connector */
 export type PointId = string;
 
 /** pin: goes into a hole. clip and hook: close on bare metal. tip: a needle that only touches. */

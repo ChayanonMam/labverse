@@ -9,8 +9,10 @@ export function finish() { console.log(`${good} passed, ${bad.length} failed${ba
 /** run a test body, close everything whatever happens */
 export async function test(body, close) { try { await body(); } catch (e) { ok('ran to the end', false, e.message); } finally { for (const c of close()) await Promise.resolve(c?.()).catch(() => {}); finish(); } }
 
+/** the version after the one that was built */
+export const after = (dir) => { const [a, b] = JSON.parse(readFileSync(join(dir, 'labs/index.json'), 'utf8')).labs[0].version.split('.'); return `${a}.${+b + 1}.0`; };
 /** a copy of a built site in which the lab has a new version and exactly one changed file */
-export function nextLab(from, to, version = '1.3.0', edit = {}) {
+export function nextLab(from, to, version = after(from), edit = {}) {
   rmSync(to, { recursive: true, force: true }); cpSync(from, to, { recursive: true }); const idx = JSON.parse(readFileSync(join(to, 'labs/index.json'), 'utf8')), l = idx.labs[0], dir = join(to, 'labs', l.id);
   renameSync(join(dir, l.version), join(dir, version)); const mf = join(dir, version, 'manifest.json'), m = JSON.parse(readFileSync(mf, 'utf8')); m.version = version; Object.assign(m, edit);
   const css = m.files.find((f) => f.path === m.styles[0]), p = join(dir, version, css.path), d = Buffer.concat([readFileSync(p), Buffer.from('\n:root{--lab-test-mark:7}\n')]); writeFileSync(p, d); css.size = d.length; css.sha256 = sha(d); m.size = m.files.reduce((s, f) => s + f.size, 0);

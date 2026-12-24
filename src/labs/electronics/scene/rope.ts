@@ -106,9 +106,14 @@ export class Cord {
   wake() { this.awake = true; this.age = 0; this.still = 0; }
   /** advance by real time; true while the shape changes */
   advance(dt: number, solid: Solid, others: Rope[] = []): boolean {
-    if (!this.awake) return false; this.left = Math.min(this.left + dt, STEP * 5);
+    if (!this.awake) return false; this.mend(); this.left = Math.min(this.left + dt, STEP * 5);
     while (this.left >= STEP && this.awake) { this.left -= STEP; this.step(solid, others); }
     return true;
+  }
+  /** a body whose shape is no longer a set of places would stay invisible for good: lay it anew, and say so */
+  private mend() {
+    if (this.ropes.every((r) => Number.isFinite(r.x[(r.n >> 1) * 3]))) return; const R = this.ropes, a = R[0].a?.pos, b = (this.fork ? R[1] : R[0]).b?.pos; if (!a || !b || ![a.x, a.y, a.z, b.x, b.y, b.z].every(Number.isFinite)) return;
+    console.error('a cable lost its shape and is laid anew'); for (const r of R) r.lay(r.a?.pos ?? b, r.b?.pos ?? b, 0.5);
   }
   step(solid: Solid, others: Rope[] = []) {
     const calm = this.age < LIMIT * 0.6 ? 1 : Math.max(0, (LIMIT - this.age) / (LIMIT * 0.4)), R = this.ropes; this.age += STEP;

@@ -177,6 +177,7 @@ export class CableModel {
    * cable is as long as it needs to be. `arc`: a jumper with both ends in, which keeps the bend it was given.
    */
   place(p: Pose[], o: { len?: number; atten?: number; pieces?: Pieces[]; arc?: boolean } = {}) {
+    const lost = p.findIndex((q) => ![q.pos, q.dir].every((v) => Number.isFinite(v.x + v.y + v.z))); if (lost >= 0) { console.error(`end ${lost} of a ${this.c.kind} is at no place`); return; } // it stays where it was
     o.pieces?.forEach((x, i) => this.ends[i].set(x)); const sl = this.ends[1].o.getObjectByName('slider'); if (sl) sl.position.y = o.atten === 1 ? 4.9 : 5.2;
     const sig = p.map((q) => [...q.pos.toArray(), ...q.dir.toArray()].map((v) => v.toFixed(3)).join()).join('|') + `|${o.len}|${!!o.arc}|${this.ends[1].exit}`; if (sig === this.sig) return; this.sig = sig;
     p.forEach((q, i) => { const e = this.ends[i].o; e.position.copy(q.pos); e.quaternion.setFromUnitVectors(UP, q.dir); });

@@ -7,7 +7,7 @@ import { pdfFromJpegs } from '../src/labs/electronics/report/pdf';
 import { toCsv, wiring } from '../src/labs/electronics/report/report';
 import { LIBRARY } from '../src/labs/electronics/exp/library';
 import { finalStage, seedBench } from '../src/labs/electronics/exp/format';
-import { newProject, readProject } from '../src/labs/electronics/state/project';
+import { FORMAT, newProject, readProject } from '../src/labs/electronics/state/project';
 import { parseRelease } from '../src/state/native-update';
 import { newer } from '../src/state/version';
 import { parseValue } from '../src/labs/electronics/ui/Sheet';
@@ -24,7 +24,7 @@ describe('project files', () => {
     const q = readProject(p); expect(q.bench.meter.range).toBe('OFF'); expect(q.bench.scope.ch[0].coupling).toBe('DC'); expect(q.bench.scope.sdiv).toBe(d.scope.sdiv); expect(q.bench.gen.ch).toEqual(d.gen.ch); expect(q.bench.trainer.sw.length).toBe(16); expect(q.bench.scope.ch[1].vdiv).toBe(1); expect(q.bench.scope.power).toBe(true);
   });
   it('every worksheet bench comes through a save unchanged', () => { for (const e of LIBRARY) e.stages.forEach((_, i) => { const p = newProject({ exp: e.id, bench: seedBench(e.stages, i) }); expect(readProject(JSON.parse(JSON.stringify(p))), `${e.id} ${i}`).toEqual(p); }); });
-  it('refuses foreign files', () => { for (const x of [null, 5, {}, { v: 1, bench: {} }]) expect(() => readProject(x)).toThrow(/ไม่ใช่โปรเจกต์/); expect(() => readProject({ v: 3 })).toThrow(/ใหม่กว่า/); expect(() => readProject({ v: 1, lab: 'physics' })).toThrow(/แล็บอื่น/); });
+  it('refuses foreign files', () => { for (const x of [null, 5, {}, { v: 1, bench: {} }]) expect(() => readProject(x)).toThrow(/ไม่ใช่โปรเจกต์/); expect(() => readProject({ v: FORMAT + 1 })).toThrow(/ใหม่กว่า/); expect(() => readProject({ v: 1, lab: 'physics' })).toThrow(/แล็บอื่น/); });
   it('drops what a damaged file contains instead of crashing', () => {
     const p: any = JSON.parse(JSON.stringify(rich())), n = p.bench.parts.length, c = p.bench.cables.length; p.bench.parts.push({ id: 'x', type: 'warpcore', pins: [] }, { id: 'y', type: 'resistor', pins: ['t0.1.a', 't0.5.a'], value: '1k\n.include x' }, null, { id: 'z', type: 'resistor', pins: ['t0.1.a'] }); p.bench.cables.push({ id: 'q', kind: 'laser', ends: [] }, { id: 'w', kind: 'jumper', ends: [{ at: 4 }, { at: null }] }); p.rows.push({ label: 3 });
     const q = readProject(p); expect(q.bench.parts.length).toBe(n); expect(q.bench.cables.length).toBe(c); expect(q.rows.length).toBe(2); expect(() => buildDeck(q.bench)).not.toThrow();

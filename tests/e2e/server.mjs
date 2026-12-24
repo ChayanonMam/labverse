@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 const TYPE = { html: 'text/html; charset=utf-8', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', wasm: 'application/wasm', webp: 'image/webp', png: 'image/png', woff2: 'font/woff2', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8' };
 export async function host(dir, { base = process.env.LV_ROOT ? '/' : '/labverse/', port = 0 } = {}) {
+  if (/^https:/.test(dir)) return { url: dir, hits: [], start: async () => {}, stop: async () => {} }; // the site that is online, for tests that only use it
   const s = { dir, base, hits: [], /** (path) => 'cut' | 'corrupt' | undefined */ hurt: null, /** bytes per second for each answer */ rate: 0 }, open = new Set();
   const srv = createServer(async (q, r) => {
     const u = new URL(q.url, 'http://x'); if (!u.pathname.startsWith(base)) { r.writeHead(404).end(); return; } let p = decodeURIComponent(u.pathname.slice(base.length)); if (p === 'index.html') { r.writeHead(308, { Location: base }).end(); return; } // Cloudflare Pages answers this way

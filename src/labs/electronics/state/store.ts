@@ -48,6 +48,8 @@ let lastKey = '', lastT = 0;
 const withOwn = (s: Prefs): Settings => ({ showRow: true, warnings: true, probeHold: true, chain: false, ...s });
 export const saveSettings = (s: Partial<Settings>) => store(s);
 
+/** the screen stands upright, like a phone in the hand */
+const tall = () => typeof innerWidth === 'number' && innerWidth < innerHeight * 0.8;
 const tolerance = (t = 0) => +(1 + (Math.random() * 2 - 1) * t * 0.8).toFixed(4);
 
 export const useLab = create<State>()((set, get) => ({
@@ -60,21 +62,21 @@ export const useLab = create<State>()((set, get) => ({
     const now = performance.now(), same = !!key && key === lastKey && now - lastT < 900;
     if (key !== null) { lastKey = key; lastT = now; }
     set({ project: { ...project, bench: b, updated: Date.now() }, dirty: get().dirty + 1, ...(key === null || same ? {} : { past: [...past.slice(-199), project.bench], future: [] }) });
-    if (fell) toast({ kind: 'info', text: fell > 1 ? `คลิป ${fell} ตัวหลุดออก` : 'คลิปหลุดออก', sub: 'ขาหรือปลั๊กที่คลิปจับอยู่ถูกถอดไป' });
+    if (fell) toast({ kind: 'info', text: fell > 1 ? `คลิป ${fell} ตัวหลุดออก` : 'คลิปหลุดออก', sub: 'ขา ปลั๊ก หรือปลายสายที่คลิปจับอยู่ถูกถอดไป' });
   },
   patch(f) { const p = { ...get().project }; f(p); p.updated = Date.now(); set({ project: p, dirty: get().dirty + 1 }); },
   undo() { const { past, future, project, hold } = get(); if (hold) return get().cancel(); const b = past[past.length - 1]; if (!b) return; lastKey = ''; set({ past: past.slice(0, -1), future: [project.bench, ...future], project: { ...project, bench: b, updated: Date.now() }, sel: null, dirty: get().dirty + 1 }); },
   redo() { const { past, future, project } = get(); if (!future.length || get().hold) return; lastKey = ''; set({ future: future.slice(1), past: [...past, project.bench], project: { ...project, bench: future[0], updated: Date.now() }, sel: null, dirty: get().dirty + 1 }); },
   takePart(type, o = {}) {
     if (get().hold) get().cancel();
-    const d = PARTS.get(type)!, p: Part = { id: newId('u'), type, value: d.def, variant: d.variants?.[0].key, tol: tolerance(d.tol), pins: d.pins.map(() => null), rest: restSpot(get().project.bench), ...o };
+    const d = PARTS.get(type)!, p: Part = { id: newId('u'), type, value: d.def, variant: d.variants?.[0].key, tol: tolerance(d.tol), pins: d.pins.map(() => null), rest: restSpot(get().project.bench, tall()), ...o };
     const before = get().project.bench;
     get().edit((b) => { b.parts.push(p); }, null);
     set({ hold: { kind: 'part', id: p.id, rot: 0, fresh: true }, before, sel: null, repeat: null });
   },
   takeCable(kind, color, { repeat = false, len } = {}) {
     if (get().hold) get().cancel();
-    const before = get().project.bench, s = restSpot(before), c: Cable = { id: newId('w'), kind, color, no: nextNo(before, kind), ends: CABLE_ENDS[kind].map((_, i) => ({ at: null, rest: [s[0] + i * 3, 0, s[2] + i * 2] as [number, number, number] })), ...(kind === 'jumper' ? {} : { len: len ?? CABLE_INFO[kind].len[0] }), ...(kind === 'probe' ? { atten: 10 as const } : {}) };
+    const before = get().project.bench, s = restSpot(before, tall()), c: Cable = { id: newId('w'), kind, color, no: nextNo(before, kind), ends: CABLE_ENDS[kind].map((_, i) => ({ at: null, rest: [s[0] + i * 3, 0, s[2] + i * 2] as [number, number, number] })), ...(kind === 'jumper' ? {} : { len: len ?? CABLE_INFO[kind].len[0] }), ...(kind === 'probe' ? { atten: 10 as const } : {}) };
     get().edit((b) => { b.cables.push(c); }, null);
     set({ hold: { kind: 'end', id: c.id, end: 0, fresh: true }, before, sel: null, repeat: repeat ? { kind, color } : null });
   },

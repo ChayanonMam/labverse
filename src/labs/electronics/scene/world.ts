@@ -3,8 +3,8 @@
 import * as THREE from 'three';
 import type { Bench, Cable, DeviceId, Part, Place, PointId } from '../core/types';
 import { PARTS, partLabel } from '../core/parts';
-import { CABLE_ENDS, CABLE_INFO, PANEL, TERMINALS, connOf, fits, grips, groupOf, jackOf, leadOf, leadPoint, pointLabel } from '../core/points';
-import { BENCH, FOOT, aboard, cableName, cableOf, canClipOver, clearFrom, clearSpot, onDeck, standsFree, toBench, unplug } from '../core/place';
+import { CABLE_ENDS, CABLE_INFO, PANEL, TERMINALS, bares, connOf, fits, grips, groupOf, jackOf, leadOf, leadPoint, pointLabel, wireOf, wirePoint } from '../core/points';
+import { BENCH, FOOT, aboard, cableName, cableOf, canClipOver, clearFrom, clearSpot, guests, hangsOn, onDeck, standsFree, toBench, unplug } from '../core/place';
 import { loose as looseEnds, whereIs } from '../core/explain';
 import { BOARD_L, BOARD_W, HOLES, PITCH, nearestHole, offsetHole } from '../core/board';
 import type { SimClient } from '../engine/client';
@@ -123,7 +123,7 @@ export class World {
 
   /** seat of a point in world space */
   pose(id: PointId): Pose | null {
-    const l = leadOf(id), b = lab().project.bench;
+    if (wireOf(id)) return this.hands.metal(id); const l = leadOf(id), b = lab().project.bench;
     if (l) { const p = b.parts.find((x) => x.id === l.part); if (!p) return null; const w = this.partPins(p); if (l.pin >= w.pts.length) return null; const g = gripOf(p, w.pts, l.pin); w.on.updateWorldMatrix(true, false); return { pos: w.on.localToWorld(g.pos), dir: g.dir.transformDirection(w.on.matrixWorld) }; }
     for (const d of this.devices.values()) {
       if (b.place[d.id].away) continue; const p = d.terminal(id); if (p) return { pos: d.root.localToWorld(p.pos), dir: p.dir.applyQuaternion(d.root.quaternion) };
@@ -207,7 +207,7 @@ export class World {
   /** rings on the holes in question, dots on the holes joined to them inside the board */
   private marksFor(b: Bench) {
     const h = lab().hold, m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0); let n = 0, k = 0;
-    const put = (id: PointId, col: THREE.Color, size = 1) => { const p = this.pose(id); if (!p || n >= 160) return; const w = (jackOf(id) === 'bnc' ? 5 : jackOf(id) === 'banana' ? 3.4 : 1) * size; m.compose(p.pos.addScaledVector(p.dir, 0.03), q.setFromUnitVectors(up, p.dir), new THREE.Vector3(w, 1, w)); this.marks.setMatrixAt(n, m); this.marks.setColorAt(n++, col); };
+    const put = (id: PointId, col: THREE.Color, size = 1) => { const p = this.pose(id); if (!p || n >= 160) return; const w = (jackOf(id) === 'bnc' ? 5 : jackOf(id) === 'banana' ? 3.4 : wireOf(id) ? 2.6 : 1) * size; m.compose(p.pos.addScaledVector(p.dir, 0.03), q.setFromUnitVectors(up, p.dir), new THREE.Vector3(w, 1, w)); this.marks.setMatrixAt(n, m); this.marks.setColorAt(n++, col); };
     if (h && this.aim) {
       const occ = occupancy(b); let ids: (PointId | null)[] = [];
       if (h.kind === 'end') { const c = cableOf(b, h.id); ids = [this.aim.id]; if (c) { if (this.assist === 'beginner') for (const id of this.seats(c, h.end, occ)) if (id !== this.aim.id) put(id, FREE); if (this.aim.id) put(this.aim.id, this.aim.why ? BAD : OK); } }
@@ -221,12 +221,17 @@ export class World {
     const k = connOf(c, end), b = lab().project.bench, wide = k === 'bnc' || k === 'banana', free = (id: PointId) => (occ.get(id) ?? 0) < capacity(id), out: PointId[] = [];
     for (const t of TERMINALS) if (fits(k, t.id) && free(t.id) && !b.place[t.device].away) { if (wide ? this.hands.reaches(c, end, t.id) : this.pose(t.id)!.pos.distanceTo(this.aim!.point) < 7) out.push(t.id); }
     if (grips(k)) for (const p of b.parts) p.pins.forEach((_, i) => { const id = leadPoint(p.id, i), q = free(id) && this.pose(id); if (q && q.pos.distanceTo(this.aim!.point) < 7) out.push(id); });
+    if (grips(k)) for (const id of this.bare(c.id, end)) if (free(id) && this.pose(id)!.pos.distanceTo(this.aim!.point) < 7) out.push(id);
     return out.slice(0, 120);
   }
+
+  /** the metal of every connector that lies loose, but for the one in the hand */
+  private bare(id: string, end: number): PointId[] { return lab().project.bench.cables.flatMap((c) => c.ends.flatMap((e, i) => (e.at || !bares(connOf(c, i)) || (c.id === id && i === end) ? [] : [wirePoint(c.id, i)]))); }
 
   // ------------------------------------------------------------------ rules for plugging
   private endProblem(c: Cable, end: number, id: PointId): string | null {
     const s = CABLE_ENDS[c.kind][end], b = lab().project.bench, name = pointLabel(id, b); if (!fits(connOf(c, end), id)) return `${s.label} ต่อกับ ${name} ไม่ได้ หัวต่อคนละแบบ`;
+    if (hangsOn(b, id, c.id, end)) return 'สองปลายนี้คีบกันอยู่แล้ว'; if (!grips(connOf(c, end)) && guests(b, c.id, end).length) return `มีคลิปหนีบโลหะของ${s.label}อยู่ ถอดคลิปออกก่อน`;
     const occ = occupancy(b), mine = c.ends[end]; if (mine.at && !mine.over) occ.set(mine.at, occ.get(mine.at)! - 1); // a needle that already touches is no obstacle to itself
     if ((occ.get(id) ?? 0) >= capacity(id) && !canClipOver(b, c, end, id, occ)) return `${name} มีหัวต่ออื่นเสียบอยู่แล้ว`;
     return this.hands.reaches(c, end, id) ? null : `สายยาวไม่ถึง ${name}`;
@@ -237,19 +242,22 @@ export class World {
   }
   /** put a connector on a point, or down on the bench, and leave loose ends where they were drawn to */
   private settleEnd(c: Cable, end: number, at: PointId | null, rest: [number, number, number] | null) {
-    const b = lab().project.bench, k = connOf(c, end), drawn = new Map(this.hands.pulled), over = !!at && canClipOver(b, c, end, at) && c.ends[end].at !== at, ry = rest ? this.hands.facing(c, end, rest[0], rest[2]) : 0;
+    const b = lab().project.bench, k = connOf(c, end), drawn = new Map(this.hands.pulled), over = !!at && canClipOver(b, c, end, at) && c.ends[end].at !== at, w = at ? wireOf(at) : null, meet = w && !this.hands.reaches(c, end, at!, true) ? this.hands.meeting(c, end, at!) : null, ry = rest ? this.hands.facing(c, end, rest[0], rest[2]) : 0;
     lab().edit((n) => {
       const q = cableOf(n, c.id)!, e = q.ends[end]; if (at) { const was = e.over; unplug(e); e.at = at; if (over || (was && c.ends[end].at === at)) e.over = true; if (k === 'bnc' && this.manual) e.loose = true; } else { unplug(e, rest!); e.ry = ry; }
       for (const [key, v] of drawn) { const [id, i] = key.split(':'), o = cableOf(n, id)?.ends[+i]; if (o && !o.at) Object.assign(o, v); }
+      if (meet) Object.assign(cableOf(n, w!.cable)!.ends[w!.end], meet);
     }, null);
     fx.play(at ? 'plug' : 'drop'); fx.buzz(at ? 12 : 6); if (at && k === 'bnc' && !this.manual) setTimeout(() => fx.play('switch'), 190);
   }
+  /** ends that were drawn over by a new connection, or by one that was moved, stay where they came to lie */
+  private keep(key: string | null = null) { const drawn = new Map(this.hands.pulled); if (drawn.size) lab().edit((b) => { for (const [k, v] of drawn) { const [c, i] = k.split(':'), e = cableOf(b, c)?.ends[+i]; if (e && !e.at) Object.assign(e, v); } }, key); }
   /** what is in the hand falls onto the bench beside the place where it was let go */
-  private layDown() { const s = lab(), h = s.hold, a = this.aim; if (h?.kind !== 'end' || !a) return; const [x, z] = clearSpot(s.project.bench.place, a.point.x, a.point.z, 1.5, true); this.settleEnd(cableOf(s.project.bench, h.id)!, h.end, null, [+x.toFixed(1), 0, +z.toFixed(1)]); s.drop(); }
+  private layDown() { const s = lab(), h = s.hold, a = this.aim; if (h?.kind !== 'end' || !a) return; const [x, z] = clearSpot(s.project.bench.place, a.point.x, a.point.z, 1.5, true); this.settleEnd(cableOf(s.project.bench, h.id)!, h.end, null, [+x.toFixed(1), 0, +z.toFixed(1)]); s.drop(); this.keep(); }
   /** take one connector in the hand; whatever it was on is open from now on */
   take(id: string, end: number) {
     const s = lab(); if (s.hold) s.cancel(); const c = cableOf(lab().project.bench, id); if (!c) return; const e = c.ends[end], from = this.hands.poseOf(c, end), L = this.hands.length(id);
-    lab().pick({ kind: 'end', id, end, fresh: false }); this.aim = { id: null, point: from.pos.clone().addScaledVector(from.dir, 0.8), device: null, bench: false };
+    this.aim = { id: null, point: from.pos.clone().addScaledVector(from.dir, 0.8), device: null, bench: false }; lab().pick({ kind: 'end', id, end, fresh: false }); // the hand is at the connector from the start: anywhere else it would draw the loose ends along
     lab().edit((n) => { const q = cableOf(n, id)!; if (e.at) unplug(q.ends[end], e.rest ?? this.beside(e.at)); if (!q.len && q.kind !== 'jumper') q.len = CABLE_INFO[q.kind].len.find((l) => l >= L) ?? CABLE_INFO[q.kind].len.at(-1)!; }, null);
     fx.play(e.at ? 'unplug' : 'drop'); fx.buzz(8); useHud.setState({ choose: null, hud: null });
   }
@@ -268,7 +276,7 @@ export class World {
       const c = cableOf(b, h.id)!, k = connOf(c, h.end); let at = a.id;
       if (at) { const e = this.endProblem(c, h.end, at); if (e) return bad(e); if (k === 'tip' && !s.settings.probeHold) at = null; } else if (!onTable) return strict ? false : bad('ยังไม่ตรงช่องเสียบ ขยับเข้าใกล้หรือซูมเข้าอีก');
       this.settleEnd(c, h.end, at, at ? null : rest());
-      const rep = s.repeat, left = looseEnds(cableOf(lab().project.bench, c.id)!); s.drop();
+      const rep = s.repeat, left = looseEnds(lab().project.bench, cableOf(lab().project.bench, c.id)!); s.drop(); this.keep();
       if (rep && at && c.kind === rep.kind) { if (left.length) { this.take(c.id, left[0]); useLab.setState({ repeat: rep }); } else lab().takeCable(rep.kind, rep.color, { repeat: true }); }
       else if (at) useLab.setState({ sel: left.length || this.assist === 'beginner' || k === 'bnc' ? { kind: 'cable', id: c.id, end: h.end } : null });
       return true;
@@ -334,6 +342,8 @@ export class World {
       const b = s.project.bench, near: [PointId, number][] = [], R = (this.down.touch ? 30 : 20) * help, look = (id: PointId, bias = 0) => { const p = this.pose(id); if (!p || p.dir.dot(this.cam.position.clone().sub(p.pos)) < 0) return; const q = this.px(p.pos), d = Math.hypot(q.x - x, q.y - y) + bias; if (d < Math.max(R, this.zoomAt(p.pos) * (jackOf(id) === 'bnc' ? 0.8 : jackOf(id) === 'banana' ? 0.6 : 0.2)) && !this.behind(p.pos)) near.push([id, d]); };
       for (const t of TERMINALS) if ((t.device !== 'trainer' || t.jack !== 'hole') && !b.place[t.device].away) look(t.id);
       if (grips(k)) for (const p of b.parts) p.pins.forEach((_, n) => look(leadPoint(p.id, n)));
+      // the nose of a connector that lies about: a smaller target, so that things can still be laid down beside it
+      if (grips(k)) for (const id of this.bare(c.id, end!.end)) { const m = this.hands.metal(id); if (!m) continue; const p = this.px(m.pos), q = this.px(m.to), dx = q.x - p.x, dy = q.y - p.y, u = clamp(((x - p.x) * dx + (y - p.y) * dy) / (dx * dx + dy * dy || 1), 0, 1), d = Math.hypot(x - p.x - dx * u, y - p.y - dy * u), r = Math.max((this.down.touch ? 18 : 11) * help, this.zoomAt(m.pos) * 0.45); if (d < r && !this.behind(m.pos)) near.push([id, Math.max(0, d - r / 2)]); }
       if (a.id) { const p = this.px(this.pose(a.id)!.pos); near.push([a.id, Math.hypot(p.x - x, p.y - y)]); if (jackOf(a.id) !== 'hole') a.id = null; }
       const right = near.filter(([id]) => fits(k, id)), best = (help > 1 && right.length ? right : near).sort((u, v) => u[1] - v[1])[0]; a.id = best?.[0] ?? null;
       // a leg in the hole is what a clip there closes on
@@ -355,7 +365,7 @@ export class World {
     const b = lab().project.bench; let v: { title: string; value: string; tone: 'plain' | 'ok' | 'bad' } | null = null;
     if (lab().hold && this.aim) {
       const hold = lab().hold!, occ = occupancy(b), id = this.aim.id;
-      if (hold.kind === 'end') { const c = cableOf(b, hold.id), e = this.aim.why, on = c?.ends[hold.end].at; v = { title: c ? CABLE_ENDS[c.kind][hold.end].label : '', value: id ? e ?? `${on ? 'แตะอยู่ที่ ' : ''}${pointLabel(id, b)}` : this.aim.bench ? 'วางบนโต๊ะ' : 'เลื่อนไปที่จุดต่อ', tone: e ? 'bad' : id ? 'ok' : 'plain' }; }
+      if (hold.kind === 'end') { const c = cableOf(b, hold.id), e = this.aim.why, on = c?.ends[hold.end].at; v = { title: c ? CABLE_ENDS[c.kind][hold.end].label : '', value: id ? e ?? `${on ? 'แตะอยู่ที่ ' : ''}${pointLabel(id, b)}${c && wireOf(id) && !this.hands.reaches(c, hold.end, id, true) ? ' ปล่อยแล้วจะดึงมาหากัน' : ''}` : this.aim.bench ? 'วางบนโต๊ะ' : 'เลื่อนไปที่จุดต่อ', tone: e ? 'bad' : id ? 'ok' : 'plain' }; }
       else { const p = b.parts.find((q) => q.id === hold.id)!, d = PARTS.get(p.type)!, t = hold.kind === 'lead' ? [id] : this.partTarget(p, hold.rot), e = t ? t.map((q) => this.pinProblem(q, occ)).find(Boolean) : null; v = { title: `${partLabel(p)} ขา ${d.pins[hold.kind === 'lead' ? hold.pin : 0]}`, value: t ? (e ?? pointLabel(t[0]!)) : this.aim.bench ? 'วางบนโต๊ะ' : 'เลื่อนไปที่บอร์ด', tone: e ? 'bad' : t ? 'ok' : 'plain' }; }
     } else if (h?.ctl) v = { title: h.ctl.name, value: h.ctl.value?.(b) ?? '', tone: 'plain' };
     else if (h?.part) { const p = b.parts.find((q) => q.id === h.part); if (p) v = { title: partLabel(p), value: p.damaged ? `เสียหาย: ${p.damaged}` : h.lead !== undefined && p.pins[h.lead] ? `ขา ${PARTS.get(p.type)!.pins[h.lead]} ที่ ${pointLabel(p.pins[h.lead]!)}` : PARTS.get(p.type)!.ratings, tone: p.damaged ? 'bad' : 'plain' }; }
@@ -462,7 +472,7 @@ export class World {
       if (h.end !== undefined && h.alike!.length > 1) { this.drag = { k: 'idle' }; this.choose(h, this.down.x, this.down.y, 'take'); }
       else if (this.locked(h)) this.drag = { k: 'twist', id: h.cable!, end: h.end!, acc: 0, from: 1 };
       else if ((h.part || h.end !== undefined) && this.grab(h)) { this.drag = { k: 'carry' }; this.raise = touch ? 12 : 0; this.follow(); }
-      else if (h.cable && h.end === undefined && cableOf(lab().project.bench, h.cable)!.ends.every((q) => !q.at)) this.drag = { k: 'cable', id: h.cable, last: this.table(this.down.x, this.down.y), key: `cable#${this.down.t}` };
+      else if (h.cable && h.end === undefined && looseEnds(lab().project.bench, cableOf(lab().project.bench, h.cable)!).length === cableOf(lab().project.bench, h.cable)!.ends.length) this.drag = { k: 'cable', id: h.cable, last: this.table(this.down.x, this.down.y), key: `cable#${this.down.t}` };
       else this.drag = { k: this.rig.mode === 'top' ? 'pan' : 'cam' };
     } else if (D.k === 'twist') {
       D.acc += Math.hypot(dx, dy); const key = `${D.id}:${D.end}`; this.hands.turning = { key, v: clamp(1 - D.acc / 46, 0, 1) }; this.hands.stir(); this.need = 3;
@@ -486,7 +496,7 @@ export class World {
     if (!this.hands.allReach()) return true; lab().edit((b) => { b.place[id] = was.place[id]; b.cables = structuredClone(was.cables); }, key); return false;
   }
   /** loose ends that were pulled along, or that an instrument now stands on, find a place beside it */
-  private tidyUp(key: string) { const drawn = new Map(this.hands.pulled); lab().edit((b) => { for (const [k, v] of drawn) { const [c, i] = k.split(':'), e = cableOf(b, c)?.ends[+i]; if (e && !e.at) Object.assign(e, v); } clearFrom(b); }, key); }
+  private tidyUp(key: string) { this.keep(key); lab().edit((b) => clearFrom(b), key); }
   /** turn an instrument on the spot, degrees */
   turnDevice(id: DeviceId, deg: number) {
     const pl = lab().project.bench.place, p = pl[id], ry = ((((p.ry + deg + 180) % 360) + 360) % 360) - 180, key = `turn#${id}`; if (!standsFree(pl, id, { ...p, ry })) { lab().toast({ kind: 'warn', text: 'หมุนตรงนี้ไม่ได้', sub: 'ติดเครื่องข้างๆ หรือขอบโต๊ะ ลากออกมาก่อน' }); fx.play('deny'); return; }
@@ -552,7 +562,7 @@ export class World {
   /** a needle or hook held on bare metal makes contact while it is held there, before it is let go */
   private contact(now: number) {
     const h = lab().hold; if (h?.kind !== 'end' || !this.aim) return; const c = cableOf(lab().project.bench, h.id), k = c && connOf(c, h.end); if (!c || (k !== 'tip' && k !== 'hook')) return;
-    const at = c.ends[h.end].at, want = this.aim.id && !this.aim.why && this.drag?.k !== 'orbit' ? this.aim.id : null;
+    const at = c.ends[h.end].at, want = this.aim.id && !this.aim.why && this.drag?.k !== 'orbit' && (!wireOf(this.aim.id) || this.hands.reaches(c, h.end, this.aim.id, true)) ? this.aim.id : null;
     if (at && at !== want) { lab().edit((n) => { const e = cableOf(n, h.id)!.ends[h.end]; unplug(e, e.rest); }, null); this.touching = null; return; }
     if (!want) this.touching = null; else if (this.touching?.id !== want) this.touching = { id: want, t: now }; else if (!at && now - this.touching.t > 130) { const over = canClipOver(lab().project.bench, c, h.end, want); lab().edit((n) => { const e = cableOf(n, h.id)!.ends[h.end]; e.at = want; if (over) e.over = true; }, null); fx.play('detent'); fx.buzz(5); if (this.hover) this.tipAtAim(); }
   }

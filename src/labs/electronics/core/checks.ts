@@ -2,7 +2,7 @@
 import type { Bench, PointId } from './types';
 import { PARTS, fmt, partLabel } from './parts';
 import { mated } from './types';
-import { CABLE_ENDS, CABLE_INFO, groupOf, pointLabel } from './points';
+import { CABLE_ENDS, CABLE_INFO, contact, gripped, groupOf, pointLabel } from './points';
 import { RANGE } from './meterRanges';
 import { type Nets, SUPPLY_LIMIT, SUPPLY_R, buildNets } from './netlist';
 import type { Frame } from '../engine/protocol';
@@ -32,15 +32,16 @@ export function checkBench(b: Bench, f: Frame | null): Issue[] {
   for (const c of f?.clash ?? []) { const [a, i] = c.a.split(':'), [q, j] = c.b.split(':'), A = b.parts.find((p) => p.id === a), B = b.parts.find((p) => p.id === q); if (A && B) add(`cl${c.a}${c.b}`, 'warn', 'เอาต์พุตสองตัวต่อชนกัน', `${PARTS.get(A.type)!.name} ขา ${i} กับ ${PARTS.get(B.type)!.name} ขา ${j} ขับจุดเดียวกัน`, { part: a }); }
   const fl = (f?.floating ?? []).filter((x) => b.parts.some((p) => p.id === x.part)); if (fl.length) { const by = new Map<string, number[]>(); for (const x of fl) by.set(x.part, [...(by.get(x.part) ?? []), x.pin]); for (const [id, pins] of by) { const p = b.parts.find((q) => q.id === id)!; add(`fl${id}`, 'info', `${PARTS.get(p.type)!.name} มีอินพุตลอย`, `ขา ${pins.sort((x, y) => x - y).join(', ')} ไม่ได้ต่อ ตระกูล LS จะอ่านเป็น HIGH`, { part: id }); } }
   // probes and earth reference
+  const held = gripped(b), on = (c: Bench['cables'][number], i: number) => contact(c, i, held);
   for (const c of b.cables) {
-    const [a, t, g] = c.ends;
+    const a = c.ends[0];
     c.ends.forEach((e, i) => { if (e.at && e.loose) add(`lock${c.id}:${i}`, 'warn', `หัว BNC ที่ ${pointLabel(e.at)} ยังไม่ล็อก`, 'หมุนปลอกจนสุดก่อน หน้าสัมผัสจึงจะถึงกัน', { cable: c.id }); });
-    if ((c.kind === 'probe' || c.kind === 'bncclip') && mated(a) && t.at) {
+    if ((c.kind === 'probe' || c.kind === 'bncclip') && mated(a) && on(c, 1)) {
       const inst = a.at.startsWith('s.') || a.at.startsWith('g.');
-      if (!g.at && inst && !b.cables.some((o) => o !== c && o.ends[2]?.at && mated(o.ends[0]) && !o.ends[0].at.startsWith('m.') && n.degree.has(net(o.ends[2].at)))) add(`gnd${c.id}`, 'warn', `${CABLE_ENDS[c.kind][0].label} ที่ ${pointLabel(a.at)} ยังไม่ต่อกราวด์`, 'เครื่องวัดกับวงจรไม่มีจุดอ้างอิงร่วมกัน ค่าที่เห็นจึงเชื่อถือไม่ได้', { cable: c.id });
+      if (!on(c, 2) && inst && !b.cables.some((o) => o !== c && on(o, 2) && mated(o.ends[0]) && !o.ends[0].at.startsWith('m.') && n.degree.has(net(on(o, 2)!)))) add(`gnd${c.id}`, 'warn', `${CABLE_ENDS[c.kind][0].label} ที่ ${pointLabel(a.at)} ยังไม่ต่อกราวด์`, 'เครื่องวัดกับวงจรไม่มีจุดอ้างอิงร่วมกัน ค่าที่เห็นจึงเชื่อถือไม่ได้', { cable: c.id });
     }
     const ch = /^s\.ch(\d)$/.exec(mated(a) ? a.at : ''); if (c.kind === 'probe' && ch && b.scope.power) { const k = b.scope.ch[+ch[1] - 1]; if (k.on && k.probe !== c.atten) add(`att${c.id}`, 'warn', `CH${ch[1]} ตั้ง Probe ${k.probe}X แต่โพรบอยู่ที่ ${c.atten}X`, `แรงดันบนจอผิดไป ${k.probe > c.atten! ? k.probe / c.atten! : c.atten! / k.probe} เท่า ปรับสวิตช์ที่โพรบหรือเมนูช่องให้ตรงกัน`, { cable: c.id }); }
-    if (c.ends.filter((e) => e.at).length === 1 && c.ends.length === 2 && c.kind !== 'testlead') add(`open${c.id}`, 'info', `${CABLE_INFO[c.kind].th}ต่อค้างปลายเดียว`, `ปลายที่เสียบอยู่: ${pointLabel(c.ends.find((e) => e.at)!.at!)}`, { cable: c.id });
+    const joined = c.ends.map((e, i) => e.at ?? on(c, i)).filter((p): p is PointId => !!p); if (joined.length === 1 && c.ends.length === 2 && c.kind !== 'testlead') add(`open${c.id}`, 'info', `${CABLE_INFO[c.kind].th}ต่อค้างปลายเดียว`, `ปลายที่ต่ออยู่: ${pointLabel(joined[0], b)}`, { cable: c.id });
   }
   // a picture that runs or a screen that stays empty: say why the trigger does not fire
   const sc = b.scope, fs = f?.scope; if (sc.power && fs && sc.run !== 'stop' && (fs.status === 'Auto' || fs.status === 'Ready')) {

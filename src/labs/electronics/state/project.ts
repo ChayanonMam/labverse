@@ -16,7 +16,7 @@ export interface Shot { id: string; kind: 'scope' | 'bench' | 'graph'; t: number
 export interface Doc { id: string; name: string; type: string }
 
 export interface Project {
-  v: 2; lab: 'electronics'; id: string; name: string; created: number; updated: number;
+  v: 3; lab: 'electronics'; id: string; name: string; created: number; updated: number;
   mode: Mode;
   /** experiment definition id, null for a free bench */
   exp: string | null;
@@ -31,7 +31,7 @@ export interface Project {
 }
 export const assistOf = (p: Pick<Project, 'mode' | 'assist'>): Assist => (p.mode === 'exam' || p.mode === 'trouble' ? 'exam' : p.assist ?? 'beginner');
 export const newProject = (o: Partial<Project> = {}): Project => ({
-  v: 2, lab: 'electronics', id: newId('P'), name: 'โต๊ะทดลองอิสระ', created: Date.now(), updated: Date.now(), mode: 'sandbox', exp: null,
+  v: 3, lab: 'electronics', id: newId('P'), name: 'โต๊ะทดลองอิสระ', created: Date.now(), updated: Date.now(), mode: 'sandbox', exp: null,
   progress: { step: 0, hints: true, passed: [], answers: {}, attempts: 0, started: Date.now(), finished: null, fault: null, grade: null },
   bench: defaultBench(), camera: null, rows: [], notes: '', shots: [], docs: [], ...o,
 });
@@ -39,8 +39,9 @@ export const newProject = (o: Partial<Project> = {}): Project => ({
 /** record formats this lab opens. A change of format adds a step to UPGRADE that turns format n into n + 1. */
 // 2: ends with a state of their own, legs as contacts, new kinds of cable, instruments in the cupboard. Everything new is optional, so a file
 // of format 1 is a valid file of format 2; the number only keeps older labs from opening what they would misread.
-export const FORMAT = 2;
-export const UPGRADE: Record<number, (p: any) => any> = { 1: (p) => p };
+// 3: a clip may hold another connector (`@cable:end`). Again nothing changes in an older file.
+export const FORMAT = 3;
+export const UPGRADE: Record<number, (p: any) => any> = { 1: (p) => p, 2: (p) => p };
 export function upgrade(raw: any, to = FORMAT, steps = UPGRADE): any {
   let p = raw; while (p.v < to) { const f = steps[p.v], v = p.v; if (!f) throw new Error(`ไม่มีวิธีแปลงโปรเจกต์รูปแบบ ${v}`); p = { ...f(structuredClone(p)), v: v + 1 }; } return p;
 }

@@ -29,7 +29,7 @@ export function wiring(b: Bench): { parts: string[]; nets: string[] } {
   const n = idealNets(b), by = new Map<string, Set<string>>(), count = new Map<string, number>();
   const add = (p: string | null, l: string) => { if (!p) return; const r = n.find(groupOf(p)); (by.get(r) ?? by.set(r, new Set()).get(r)!).add(l); };
   const parts = b.parts.filter((p) => p.pins.some(Boolean)).map((p) => { const d = PARTS.get(p.type)!, k = (d.pkg === 'dip' ? 'U' : { resistor: 'R', cap: 'C', elco: 'C', inductor: 'L', diode: 'D', zener: 'D', led: 'D', bjt: 'Q', mosfet: 'Q' }[p.type] ?? 'X'), i = (count.get(k) ?? 0) + 1; count.set(k, i); p.pins.forEach((h, j) => add(h, `${k}${i}.${d.pins[j] ?? j + 1}`)); return `${k}${i}  ${partLabel(p)}`; });
-  for (const c of b.cables) for (const e of c.ends) if (e.at && !/^[tr]\d/.test(e.at)) add(e.at, pointLabel(e.at));
+  for (const c of b.cables) for (const e of c.ends) if (e.at && !/^[tr]\d/.test(e.at)) add(e.at, pointLabel(e.at, b));
   return { parts, nets: [...by.values()].filter((s) => s.size > 1).map((s) => [...s].join(' — ')) };
 }
 

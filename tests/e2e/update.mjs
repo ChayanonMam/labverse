@@ -4,7 +4,7 @@ import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launch, sleep } from './chrome.mjs';
-import { caches, inLab, nextLab, ok, open, projects, test } from './kit.mjs';
+import { after, caches, inLab, nextLab, ok, open, projects, test } from './kit.mjs';
 import { host } from './server.mjs';
 const [A = 'dist', B = '.toolchain/e2e/core'] = process.argv.slice(2), tmp = join(tmpdir(), `lv-update-${process.pid}`), s = await host(A), b = await launch();
 const ver = (p) => p.eval('new Promise((ok) => { const c = new MessageChannel(); c.port1.onmessage = (e) => ok(e.data); navigator.serviceWorker.controller.postMessage({ type: "status" }, [c.port2]); })');
@@ -32,9 +32,9 @@ await test(async () => {
   await p.click(`ใช้รุ่น ${vB}`); await p.click(`ใช้รุ่น ${vB}`, 'dialog button'); await p.see(`รุ่นที่ใช้อยู่ ${vB}`, 30000); ok('and forward again without a download', true);
 
   // a new version of the lab alone
-  const L = `${tmp}-lab`, n = nextLab(B, L); s.dir = L; await p.eval('location.hash = "#/home"'); s.hits.length = 0; await p.goto(`${s.url}?2#/home`); await p.see('มีรุ่น 1.3.0'); ok('a new lab version is offered', true);
+  const L = `${tmp}-lab`, V = after(B), n = nextLab(B, L); s.dir = L; await p.eval('location.hash = "#/home"'); s.hits.length = 0; await p.goto(`${s.url}?2#/home`); await p.see(`มีรุ่น ${V}`); ok('a new lab version is offered', true);
   s.hits.length = 0; s.hurt = (f) => (f.endsWith(n.changed) ? 'cut' : undefined); await p.click('อัปเดตแล็บ'); await p.until('!!document.querySelector(".below.bad")', 30000); ok('a lab update that breaks leaves the installed version usable', await p.eval('[...document.querySelectorAll("button")].some((b) => b.innerText.trim() === "เข้าห้องแล็บ")'));
-  s.hurt = null; s.hits.length = 0; await p.click('อัปเดตแล็บ'); await p.until('!document.body.innerText.includes("มีรุ่น 1.3.0") && document.body.innerText.includes("1.3.0")', 30000); const got = s.hits.filter((h) => /^labs\/electronics\//.test(h) && !h.endsWith('cover.webp')); ok('only the changed file is downloaded', got.length === 1 && got[0].endsWith(n.changed), got.join());
+  s.hurt = null; s.hits.length = 0; await p.click('อัปเดตแล็บ'); await p.until(`!document.body.innerText.includes("มีรุ่น ${V}") && document.body.innerText.includes("${V}")`, 30000); const got = s.hits.filter((h) => /^labs\/electronics\//.test(h) && !h.endsWith('cover.webp')); ok('only the changed file is downloaded', got.length === 1 && got[0].endsWith(n.changed), got.join());
   await p.click('เข้าห้องแล็บ'); await inLab(p); ok('the new lab version runs', (await p.eval('getComputedStyle(document.documentElement).getPropertyValue("--lab-test-mark").trim()')) === '7'); await p.eval(`location.hash = "#/lab/${id}"`); await p.until(`window.lab?.store.getState().project.id === "${id}"`, 30000); ok('a project from the old lab version opens in the new one', (await p.eval('lab.store.getState().project.notes')) === 'เขียนก่อนอัปเดต');
   ok('no old lab files are left mixed in', (await caches(p)).filter((k) => k.includes('lab-')).length === 1, (await caches(p)).filter((k) => k.includes('lab-')).join());
 

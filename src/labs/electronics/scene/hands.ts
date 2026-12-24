@@ -2,9 +2,9 @@
 // which connector a pointer means, and which cable stands out. The bench state says what is connected; this file
 // only reads it, and works out poses from it.
 import * as THREE from 'three';
-import type { Bench, Cable, PointId } from '../core/types';
-import { connOf, deviceOf, fits, grips, jackOf } from '../core/points';
-import { BENCH, DEVICE_IDS, FOOT, clearSpot, endKey, onDeck, slackBetween, toLocal } from '../core/place';
+import type { Bench, Cable, Connector, PointId } from '../core/types';
+import { connOf, deviceOf, fits, gripped, grips, jackOf, wireOf, wirePoint } from '../core/points';
+import { BENCH, DEVICE_IDS, FOOT, cableOf, clearSpot, endKey, guests, hangsOn, rootOf, slackBetween, toLocal, under } from '../core/place';
 import type { Pose } from './device';
 import { CableModel, type Pieces } from './cables';
 import { MAT, cyl, dispose } from './kit';
@@ -28,6 +28,8 @@ interface Ease { lift: number; turn: number; open: number }
 const UP = new THREE.Vector3(0, 1, 0), LIFT = { bnc: 1.15, banana: 1.25, pin: 0.75, clip: 0.35, hook: 0.3, tip: 0.3 };
 /** height of the test pin a clip or hook holds when there is no leg to hold */
 const POST = 0.62;
+/** where along its body a connector has bare metal for another clip, and how far back from its contact it gets thick, cm */
+const METAL: Record<Connector, number> = { clip: 0.14, hook: 0.08, tip: 0.3, pin: -0.2, banana: -0.1, bnc: 0 }, THICK: Record<Connector, number> = { clip: 1.2, hook: 2.4, tip: 1.9, pin: 1, banana: 1, bnc: 1 };
 
 export class Hands {
   readonly root = new THREE.Group();
@@ -47,6 +49,7 @@ export class Hands {
 
   /** take over the state of the bench and of the hand */
   sync(b: Bench, held: Carried | null) {
+    if (held && !Number.isFinite(held.point.x + held.point.y + held.point.z)) { console.error('the hand is at no place'); held = { ...held, point: this.held?.point ?? new THREE.Vector3(46, 4, 8) }; }
     const moved = b.place !== this.b?.place; this.b = b; this.held = held; this.stale = true;
     if (moved) this.boxes = DEVICE_IDS.filter((id) => !b.place[id].away).map((id) => { const p = b.place[id], a = (p.ry * Math.PI) / 180; return { id, x: p.x, z: p.z, c: Math.cos(a), s: Math.sin(a), hx: FOOT[id][0], hz: FOOT[id][1] }; });
     const seen = new Set<string>();
@@ -66,64 +69,146 @@ export class Hands {
   // ------------------------------------------------------------------ poses
   /** a connector on its point: clips lean over so that several fit side by side */
   private seated(c: Cable, i: number, at: PointId, over?: boolean): Pose | null {
+    const w = wireOf(at); if (w) { const h = cableOf(this.b!, w.cable); return h?.ends[w.end] ? this.onMetal(c, i, h, w.end, this.poseOf(h, w.end)) : null; }
     const p = this.st.seat(at); if (!p) return null; const k = connOf(c, i), side = i === 2 ? -1 : 1;
     if (!grips(k)) return p; if (jackOf(at) === 'lead') { p.dir.add(new THREE.Vector3(side * 0.18, 0, 0.35)).normalize(); return p; }
     const post = deviceOf(at) === 'trainer'; if (post) p.pos.addScaledVector(p.dir, over ? 0.28 : POST); const t = over ? 0.95 : 0.62; p.dir.add(new THREE.Vector3(side * 0.5 * t, 0, t)).normalize(); return p;
   }
+  /** a clip on the metal of another connector: nose to nose where that one lies, across it where it stands. Two of them spread apart. */
+  private onMetal(c: Cable, i: number, h: Cable, hi: number, hp: Pose): Pose {
+    const k = connOf(c, i), l = this.b!.cables, on = guests(this.b!, h.id, hi).filter((g) => g.c.id !== c.id || g.i !== i), me = l.findIndex((x) => x.id === c.id) * 4 + i, s = on.filter((g) => l.indexOf(g.c) * 4 + g.i < me).length % 2 ? -1 : 1, r = (q: Cable, j: number) => this.models.get(q.id)?.m.ends[j].r ?? 0.4;
+    const m = hp.pos.clone().addScaledVector(hp.dir, METAL[connOf(h, hi)]), dir = new THREE.Vector3();
+    if (Math.abs(hp.dir.y) < 0.5) dir.set(-hp.dir.x, 0, -hp.dir.z).normalize().applyAxisAngle(UP, s * 0.42).setY(Math.max(-0.12, Math.min(0.35, (r(c, i) + 0.02 - r(h, hi)) / THICK[k]))).normalize(); // its thick part clears the bench as well
+    else dir.copy(hp.dir).multiplyScalar(0.3).add(new THREE.Vector3(s * 0.75, 0.1, 0.65)).normalize();
+    return { pos: m.addScaledVector(dir, k === 'clip' ? -0.22 : k === 'hook' ? 0.06 : 0), dir };
+  }
+  /** the bare metal of a loose connector as something to aim at: from there the body runs to `to` */
+  metal(id: PointId): (Pose & { to: THREE.Vector3 }) | null { const w = wireOf(id), h = w && this.b && cableOf(this.b, w.cable); if (!w || !h?.ends[w.end] || !this.models.has(h.id)) return null; const p = this.poseOf(h, w.end); return { pos: p.pos.clone().addScaledVector(p.dir, METAL[connOf(h, w.end)]), dir: p.dir.clone().multiplyScalar(-0.4).add(UP).normalize(), to: p.pos.clone().addScaledVector(p.dir, 1.6) }; }
   private lying(c: Cable, i: number): Pose {
-    const e = c.ends[i], q = this.pulled.get(endKey(c, i)), r = q?.rest ?? e.rest ?? [46, 0, 8], a = q?.ry ?? e.ry ?? i * 1.1 + 0.5, m = this.models.get(c.id)?.m.ends[i], R = m?.r ?? 0.35, pl = this.b?.place, h = (x: number, z: number) => { const [lx, lz] = toLocal(pl!.trainer, x, z); return this.st.top('trainer', lx, lz); };
-    if (!pl || !onDeck(pl, r[0], r[2])) return { pos: new THREE.Vector3(r[0], R, r[2]), dir: new THREE.Vector3(Math.cos(a), 0.02, -Math.sin(a)).normalize() };
-    const y = h(r[0], r[2]), L = m?.exit ?? 2; return { pos: new THREE.Vector3(r[0], y + R, r[2]), dir: new THREE.Vector3(Math.cos(a) * L, h(r[0] + Math.cos(a) * L, r[2] - Math.sin(a) * L) - y, -Math.sin(a) * L).normalize() }; // the board slopes
+    const e = c.ends[i], q = this.pulled.get(endKey(c, i)), r = q?.rest ?? e.rest ?? [46, 0, 8], a = q?.ry ?? e.ry ?? i * 1.1 + 0.5, m = this.models.get(c.id)?.m.ends[i], R = m?.r ?? 0.35, pl = this.b?.place, on = pl && under(pl, r[0], r[2]), h = (x: number, z: number) => { const [lx, lz] = toLocal(pl![on!], x, z); return this.st.top(on!, lx, lz); };
+    if (!on) return { pos: new THREE.Vector3(r[0], R, r[2]), dir: new THREE.Vector3(Math.cos(a), 0.02, -Math.sin(a)).normalize() };
+    const y = h(r[0], r[2]), L = m?.exit ?? 2, far = h(r[0] + Math.cos(a) * L, r[2] - Math.sin(a) * L); return { pos: new THREE.Vector3(r[0], y + R, r[2]), dir: new THREE.Vector3(Math.cos(a) * L, Math.max(-L * 0.4, Math.min(L * 0.4, far - y)), -Math.sin(a) * L).normalize() }; // the board slopes, and the top of an instrument has knobs and edges
   }
   /** where another end of the same cable is fastened to it: the strain relief, or the lug of a probe's ground lead */
   private anchor(c: Cable, i: number, p: Pose, other: number) { const e = this.models.get(c.id)?.m.ends[i]; return p.pos.clone().addScaledVector(p.dir, c.kind === 'probe' && i === 1 && other === 2 ? 3.4 : e?.exit ?? 1); }
-  private far(c: Cable, i: number, j: number) { const L = slackBetween(c, i, j); return L * 0.94 - 0.6; }
+  /** how far apart two ends may be drawn: a little less than their cable is long. From plug to ground clip of a probe the grip in between has to fit in as well; `full` leaves that out, for judging what has been plugged in already. */
+  private far(c: Cable, i: number, j: number, full = false) { return slackBetween(c, i, j) * (c.kind === 'probe' && i + j === 2 && !full ? 0.86 : 0.94) - 0.6; }
   /** the pose of a connector as the bench has it, at rest */
   poseOf(c: Cable, i: number): Pose { const e = c.ends[i]; return (e.at && this.seated(c, i, e.at, e.over)) || this.lying(c, i); }
-  /** can this end get from where the others are fixed to that point? */
-  reaches(c: Cable, i: number, at: PointId): boolean {
-    const p = this.seated(c, i, at); if (!p) return false;
-    return c.ends.every((e, j) => j === i || !e.at || this.anchor(c, i, p, j).distanceTo(this.anchor(c, j, this.poseOf(c, j), i)) <= this.far(c, i, j));
+  /** can this end get from where the others are fixed to that point? A connector that lies loose is drawn over to meet it when its own cable allows that, unless it is to stay `still`. */
+  reaches(c: Cable, i: number, at: PointId, still = false): boolean {
+    const p = this.seated(c, i, at), held = this.leash(c, i), end = (t: (typeof held)[number]) => this.anchor(t.f, t.k, this.poseOf(t.f, t.k), t.via); if (!p) return false;
+    if (held.every((t) => this.anchor(t.c, t.i, this.ride(t.c, t.i, c, i, p), t.j).distanceTo(end(t)) <= t.L)) return true;
+    const w = wireOf(at), h = w && cableOf(this.b!, w.cable); if (still || !h || this.fixed(h, w.end)) return false;
+    const other = this.leash(h, w.end); return held.every((t) => other.every((o) => end(t).distanceTo(end(o)) <= (t.L + o.L) * 0.92));
   }
+  /**
+   * A place where this end and a loose connector out of its reach can meet: both cables get there, nothing stands there, other connectors
+   * lie clear of it, and it is in sight. The nearest one, or null when the bench has no room for it.
+   */
+  meeting(c: Cable, i: number, at: PointId): { rest: [number, number, number]; ry: number } | null {
+    const w = wireOf(at)!, h = cableOf(this.b!, w.cable)!, from = this.poseOf(h, w.end).pos, long = this.models.get(h.id)!.m.ends[w.end].exit, back = this.models.get(c.id)!.m.ends[i].exit, q = this.st.rect(), cam = this.st.cam;
+    const ties = [...this.leash(c, i), ...this.leash(h, w.end)].map((t) => ({ p: this.anchor(t.f, t.k, this.poseOf(t.f, t.k), t.via), L: t.L * 0.94 })), others = [...this.models].flatMap(([id, e]) => e.m.ends.flatMap((g, k) => ((id === c.id && k === i) || (id === h.id && k === w.end) ? [] : [g.o.position])));
+    const on = (s: Spot, l: number) => new THREE.Vector3(s.x + Math.cos(s.ry) * l, 0.5, s.z - Math.sin(s.ry) * l), list: Spot[] = []; interface Spot { x: number; z: number; ry: number; cost: number }
+    for (let x = BENCH.x0 + 5; x < BENCH.x1 - 4; x += 2) for (let z = BENCH.z0 + 7; z < BENCH.z1 - 3; z += 2) {
+      if (ties.some((t) => Math.hypot(x - t.p.x, 0.5 - t.p.y, z - t.p.z) > t.L)) continue; const s: Spot = { x, z, ry: this.facing(h, w.end, x, z), cost: Math.hypot(x - from.x, z - from.z) + (others.some((o) => Math.hypot(o.x - x, o.z - z) < 5) ? 30 : 0) };
+      if (![0, long, -back].some((l) => { const p = on(s, l); return under(this.b!.place, p.x, p.z, 1); })) list.push(s);
+    }
+    list.sort((a, b) => a.cost - b.cost); let looks = 150;
+    const seen = (s: Spot) => [on(s, 0), on(s, long * 0.6)].every((p) => { const v = this.screen(p, q), x = (v.x - q.left) / q.width, y = (v.y - q.top) / q.height; if (v.z > 1 || x < 0.1 || x > 0.92 || y < 0.12 || y > 0.84 || looks-- < 0) return false; this.ray.set(cam.position, p.clone().sub(cam.position).normalize()); this.ray.far = p.distanceTo(cam.position) - 1.2; return !this.ray.intersectObjects(this.st.solids(), true).some((o) => o.object.visible); });
+    const s = list.find(seen) ?? list[0]; return s ? { rest: [s.x, 0, s.z], ry: s.ry } : null;
+  }
+  /**
+   * How far this end may be from every end that is fastened: along its own cable, along the cables of clips on it, and on through
+   * connectors that are clipped together and lie loose. End `i` of `c` towards its end `j`; end `k` of `f` as reached from its end `via`.
+   */
+  private leash(c: Cable, i: number, alone = false): { c: Cable; i: number; j: number; f: Cable; k: number; via: number; L: number }[] {
+    const b = this.b!, g = gripped(b), out: ReturnType<Hands['leash']> = [];
+    for (const s of alone ? [{ c, i }] : [{ c, i }, ...this.riders(c, i)]) {
+      const walk = (q: Cable, via: number, L: number, first: number | null, seen: string[]) => q.ends.forEach((_, k) => {
+        const r = k === via ? null : rootOf(b, q.id, k); if (!r || (r.c.id === c.id && r.i === i)) return; const l = L + this.far(q, via, k, alone), j = first ?? k, key = endKey(r.c, r.i);
+        if (r.c.ends[r.i].at) out.push({ ...s, j, f: q, k, via, L: first === null ? l : l * 0.92 }); // a joint in between needs some play to lie down
+        else if (g.has(wirePoint(r.c.id, r.i)) && !seen.includes(key)) for (const m of [r, ...this.riders(r.c, r.i)]) if (m.c.id !== q.id || m.i !== k) walk(m.c, m.i, l, j, [...seen, key]);
+      });
+      walk(s.c, s.i, 0, null, []);
+    }
+    return out;
+  }
+  /** clips on this end, on those clips, and so on */
+  private riders(c: Cable, i: number) { return this.b!.cables.flatMap((x) => x.ends.flatMap((e, k) => (e.at && hangsOn(this.b!, e.at, c.id, i) ? [{ c: x, i: k }] : []))); }
+  /** where such a clip is when the end that carries it is at `p` */
+  private ride(c: Cable, i: number, on: Cable, end: number, p: Pose): Pose { if (c.id === on.id && i === end) return p; const w = wireOf(c.ends[i].at!)!, h = cableOf(this.b!, w.cable)!; return this.onMetal(c, i, h, w.end, this.ride(h, w.end, on, end, p)); }
   /** every cable still reaches when the bench looks like this; used before an instrument is moved */
   allReach(): string | null {
-    for (const c of this.b!.cables) for (let i = 0; i < c.ends.length; i++) for (let j = i + 1; j < c.ends.length; j++) if (c.ends[i].at && c.ends[j].at && this.anchor(c, i, this.poseOf(c, i), j).distanceTo(this.anchor(c, j, this.poseOf(c, j), i)) > this.far(c, i, j)) return c.id;
+    for (const c of this.b!.cables) for (let i = 0; i < c.ends.length; i++) if (this.fixed(c, i) && this.leash(c, i, true).some((t) => this.anchor(c, i, this.poseOf(c, i), t.j).distanceTo(this.anchor(t.f, t.k, this.poseOf(t.f, t.k), t.via)) > t.L)) return c.id;
     return null;
   }
-  /** loose ends follow the end that is carried away, or an instrument that is moved. Fills `pulled`. */
-  private tow(c: Cable, known: Map<number, Pose>) {
-    c.ends.forEach((e, j) => {
-      if (known.has(j)) return; let p = this.lying(c, j);
-      for (const [i, q] of known) {
-        const from = this.anchor(c, i, q, j), to = this.anchor(c, j, p, i), L = this.far(c, i, j), d = from.distanceTo(to); if (d <= L) continue;
-        const flat = Math.sqrt(Math.max(4, L * L * 0.94 - (from.y - to.y) ** 2)), dx = p.pos.x - from.x, dz = p.pos.z - from.z, l = Math.hypot(dx, dz) || 1, back = this.models.get(c.id)!.m.ends[j].exit, [x, z] = clearSpot(this.b!.place, from.x + (dx / l) * (flat + back), from.z + (dz / l) * (flat + back), 1.5, true, (u, v) => { const on = onDeck(this.b!.place, u, v), dy = on ? 3 : from.y - to.y; return Math.hypot(u - from.x, v - from.z) < Math.sqrt(Math.max(4, L * L * 0.94 - dy * dy)) + back * 0.4; });
-        this.pulled.set(endKey(c, j), { rest: [+x.toFixed(1), 0, +z.toFixed(1)], ry: +Math.atan2(z - from.z, from.x - x).toFixed(2) }); p = this.lying(c, j);
-      }
-      known.set(j, p); void e;
-    });
+  /** this end is on a point, or on a connector that is */
+  private fixed(c: Cable, i: number) { const r = rootOf(this.b!, c.id, i); return !!r?.c.ends[r.i].at; }
+  /** a loose end is drawn along by whichever cable pulls hardest, and connectors clipped together as one. Fills `pulled`. */
+  private haul(c: Cable, i: number, ties: { c: Cable; i: number; j: number; f: Pose; /** ends in a joint that can still be moved itself */ gives?: boolean }[]): Pose {
+    let p = this.lying(c, i); const key = endKey(c, i), firm = ties.filter((t) => !t.gives); if (!ties.length) return p;
+    for (let n = 0; n < 8; n++) {
+      const all = (n > 5 && firm.length ? firm : ties).map((t) => { const from = this.anchor(t.c, t.j, t.f, t.i), to = this.anchor(t.c, t.i, this.ride(t.c, t.i, c, i, p), t.j), L = this.far(t.c, t.i, t.j); return { t, from, to, over: from.distanceTo(to) - L, ox: to.x - p.pos.x, oz: to.z - p.pos.z, flat: Math.sqrt(Math.max(4, L * L * 0.94 - (from.y - to.y) ** 2)) }; });
+      const w = all.reduce((a, q) => (q.over > a.over ? q : a)); if (w.over <= 0.05) return p; const o = w.t.c.kind === 'probe' && w.t.i === 1 && w.t.j === 2 ? all.find((q) => q.t.c === w.t.c && q.t.i === 1 && q.t.j === 0) ?? w : w; // a probe points along its own cable, not along its ground lead
+      const dx = w.to.x - w.from.x, dz = w.to.z - w.from.z, l = Math.hypot(dx, dz) || 1, u = w.from.x + (dx / l) * w.flat - w.ox, v = w.from.z + (dz / l) * w.flat - w.oz, fits = (x: number, z: number) => all.every((q) => Math.hypot(x + q.ox - q.from.x, z + q.oz - q.from.z) <= q.flat * 1.01);
+      const [x, z] = this.room(u, v, w.flat * 2 + 6, fits);
+      const a = Math.atan2(z - o.from.z, o.from.x - x) + (o.t.c.id === c.id && o.t.i === i ? 0 : Math.PI), was = this.pulled.get(key); // the cable that pulls leaves towards what pulls it; the turn is kept while the place is adjusted
+      this.pulled.set(key, { rest: [+x.toFixed(1), 0, +z.toFixed(1)], ry: n && was ? was.ry : +a.toFixed(2) }); p = this.lying(c, i);
+    }
+    // held higher than the cable is long: it hangs in the air
+    for (const t of ties) { const from = this.anchor(t.c, t.j, t.f, t.i), to = this.anchor(t.c, t.i, this.ride(t.c, t.i, c, i, p), t.j), L = this.far(t.c, t.i, t.j), side = Math.min(L * 0.9, Math.hypot(to.x - from.x, to.z - from.z)); p.pos.y += Math.max(0, from.y - Math.sqrt(L * L - side * side) - to.y); }
+    return p;
   }
+  /** a free place at or near this one that the cables allow. Where there is none the end comes to lie on whatever stands there: better than out of reach. */
+  private room(x: number, z: number, most: number, fits: (x: number, z: number) => boolean): [number, number] {
+    const [p, q] = clearSpot(this.b!.place, x, z, 0.7, false, fits, 5); if (fits(p, q)) return [p, q]; // close by on the bench, if need be right beside an instrument, before it jumps onto the breadboard
+    const [u, v] = clearSpot(this.b!.place, x, z, 1.5, true, fits, Math.min(140, most)); return fits(u, v) ? [u, v] : [Math.max(BENCH.x0 + 3, Math.min(BENCH.x1 - 3, x)), Math.max(BENCH.z0 + 6, Math.min(BENCH.z1 - 3, z))];
+  }
+  /** loose ends follow the end that is carried away, or an instrument that is moved. Fills `pulled`. */
+  private tow(c: Cable, known: Map<number, Pose>) { c.ends.forEach((_, i) => { if (!known.has(i)) known.set(i, this.haul(c, i, [...known].map(([j, f]) => ({ c, i, j, f })))); }); }
   /** the way a connector lies when it is put down: its cable leads back to the rest of it */
   facing(c: Cable, i: number, x: number, z: number): number { const j = i === 0 ? 1 : i === 2 ? 1 : 0, q = this.poseOf(c, j).pos, dx = q.x - x, dz = q.z - z; return Math.hypot(dx, dz) < 2 ? c.ends[i].ry ?? 0.5 : +Math.atan2(-dz, dx).toFixed(2); }
 
   /** eased pieces and poses of every cable. True while a connector is still sliding on or off. */
   private pose(dt: number): boolean {
-    const b = this.b; if (!b) return false; let busy = false; const h = this.held, k = dt ? 1 - Math.exp(-dt * 13) : 0; this.taut = false;
+    const b = this.b; if (!b) return false; let busy = false; const h = this.held, k = dt ? 1 - Math.exp(-dt * 13) : 0, gr = gripped(b), all = new Map<string, Pieces[]>(), where = new Map<string, Pose>(); this.taut = false;
     for (const c of b.cables) {
-      const m = this.models.get(c.id)!.m, pieces: Pieces[] = [], known = new Map<number, Pose>(); let hand = -1;
+      const m = this.models.get(c.id)!.m, pieces: Pieces[] = []; all.set(c.id, pieces);
       c.ends.forEach((e, i) => {
-        const key = endKey(c, i), kind = connOf(c, i), mine = h?.id === c.id && h.end === i, on = mine && h!.ok && !!h!.at, touch = mine && !!e.at, goal: Ease = mine ? { lift: on && !touch ? LIFT[kind] : 0, turn: 0, open: grips(kind) && !touch ? (on ? 1 : 0.35) : 0 } : { lift: e.loose ? 0.22 : 0, turn: this.turning?.key === key ? this.turning.v : kind === 'bnc' && e.at && !e.loose ? 1 : 0, open: 0 };
+        const key = endKey(c, i), kind = connOf(c, i), mine = h?.id === c.id && h.end === i, bitten = kind === 'hook' && gr.has(wirePoint(c.id, i)) ? 0.6 : 0, /* the sleeve is drawn back from the hook */ on = mine && h!.ok && !!h!.at, touch = mine && !!e.at, goal: Ease = mine ? { lift: on && !touch ? LIFT[kind] : 0, turn: 0, open: Math.max(bitten, grips(kind) && !touch ? (on ? 1 : 0.35) : 0) } : { lift: e.loose ? 0.22 : 0, turn: this.turning?.key === key ? this.turning.v : kind === 'bnc' && e.at && !e.loose ? 1 : 0, open: bitten };
         let s = this.ease.get(key); if (!s) this.ease.set(key, (s = { ...goal })); else for (const f of ['lift', 'turn', 'open'] as const) { const d = goal[f] - s[f]; if (Math.abs(d) < 0.004) s[f] = goal[f]; else { s[f] += d * k; busy = true; } }
         pieces.push({ open: s.open, turn: s.turn, bare: i === 1 && !!c.bare }); m.ends[i].set(pieces[i]);
-        if (mine) { hand = i; return; } if (e.at) { const p = this.seated(c, i, e.at, e.over); if (p) { p.pos.addScaledVector(p.dir, s.lift); known.set(i, p); } }
       });
-      if (hand >= 0) {
-        const e = c.ends[hand], at = e.at ?? (h!.ok ? h!.at : null), s = this.ease.get(endKey(c, hand))!, kind = connOf(c, hand); let p = at && fits(kind, at) ? this.seated(c, hand, at) : null;
-        if (p) p.pos.addScaledVector(p.dir, s.lift); else p = { pos: h!.point.clone().add(new THREE.Vector3(0, 1.4, 0)), dir: kind === 'bnc' ? new THREE.Vector3(0, 0.25, 1).normalize() : new THREE.Vector3(0.15, 1, 0.3).normalize() };
-        for (const [j, q] of known) { const from = this.anchor(c, j, q, hand), to = this.anchor(c, hand, p, j), L = this.far(c, hand, j), d = from.distanceTo(to); if (d > L) { p.pos.add(from.sub(to).multiplyScalar(1 - L / d)); this.taut = true; } }
-        known.set(hand, p);
-      }
-      if (known.size) this.tow(c, known); else c.ends.forEach((_, i) => known.set(i, this.lying(c, i)));
-      m.place(c.ends.map((_, i) => known.get(i)!), { len: c.kind === 'jumper' ? undefined : c.len, atten: c.atten, pieces, arc: c.kind === 'jumper' && hand < 0 && !!c.ends[0].at && !!c.ends[1].at });
+    }
+    // Poses are worked out end by end, since cables may be clipped to each other both ways round: first the one in the hand, then
+    // what is on a point or on another connector, then connectors clipped together that lie loose.
+    const at = (c: Cable, i: number): Pose | null => {
+      const key = endKey(c, i), was = where.get(key); if (was) return was; const e = c.ends[i]; let p: Pose | null = null;
+      if (e.at) { const w = wireOf(e.at), o = w && cableOf(b, w.cable), q = o ? at(o, w!.end) : null; p = w ? q && this.onMetal(c, i, o!, w.end, q) : this.seated(c, i, e.at, e.over); if (p) p.pos.addScaledVector(p.dir, this.ease.get(key)!.lift); }
+      if (p) where.set(key, p); return p;
+    };
+    const mine = h && cableOf(b, h.id); if (mine) {
+      const c = mine, hand = h.end, e = c.ends[hand], to = e.at ?? (h.ok ? h.at : null), s = this.ease.get(endKey(c, hand))!, kind = connOf(c, hand); let p = to && fits(kind, to) ? this.seated(c, hand, to) : null;
+      if (p) p.pos.addScaledVector(p.dir, s.lift); else p = { pos: h.point.clone().add(new THREE.Vector3(0, 1.4, 0)), dir: kind === 'bnc' ? new THREE.Vector3(0, 0.25, 1).normalize() : new THREE.Vector3(0.15, 1, 0.3).normalize() };
+      const held = p; for (const t of this.leash(c, hand)) { const f = at(t.f, t.k); if (!f) continue; const from = this.anchor(t.f, t.k, f, t.via), near = this.anchor(t.c, t.i, this.ride(t.c, t.i, c, hand, held), t.j), d = from.distanceTo(near); if (d > t.L) { held.pos.add(from.sub(near).multiplyScalar(1 - t.L / d)); this.taut = true; } } // the cables of clips it carries hold it back as well
+      where.set(endKey(c, hand), held);
+    }
+    const heaps = b.cables.flatMap((c) => c.ends.flatMap((e, i) => (e.at || !gr.has(wirePoint(c.id, i)) || where.has(endKey(c, i)) ? [] : [{ c, i }]))), hold = mine ? endKey(mine, h!.end) : '';
+    const crew = (r: { c: Cable; i: number }) => [r, ...this.riders(r.c, r.i)].filter((m) => endKey(m.c, m.i) !== hold), tied = (m: { c: Cable; i: number }) => m.c.ends.flatMap((_, j) => { const f = j === m.i ? null : at(m.c, j), r = f && rootOf(b, m.c.id, j); return f ? [{ ...m, j, f, gives: heaps.some((x) => x.c === r!.c && x.i === r!.i) }] : []; });
+    const lay = (r: { c: Cable; i: number }) => { const l = crew(r); for (const m of l) where.delete(endKey(m.c, m.i)); const p = this.haul(r.c, r.i, l.flatMap(tied)); where.set(endKey(r.c, r.i), p); return p; };
+    // first those with a cable to something that stands, then the rest after them; joints that hang together are gone over until they agree
+    for (const left = [...heaps]; left.length; ) lay(left.splice(Math.max(0, left.findIndex((r) => crew(r).some((m) => tied(m).length))), 1)[0]);
+    for (let n = 0, on = heaps.length > 1; on && n < 6; n++) { on = false; for (const r of heaps) { const was = where.get(endKey(r.c, r.i))!.pos; if (lay(r).pos.distanceTo(was) > 0.05) on = true; } }
+    if (mine && gr.size) { // clipped connectors that could not come all the way, because other cables hold them, hold the hand as well
+      const c = mine, i = h!.end, me = where.get(endKey(c, i))!, crew = this.riders(c, i), own = (q: Cable, j: number) => (q.id === c.id && j === i) || crew.some((m) => m.c.id === q.id && m.i === j);
+      for (const m of [{ c, i }, ...crew]) m.c.ends.forEach((_, j) => { const f = own(m.c, j) ? null : at(m.c, j); if (!f) return; const from = this.anchor(m.c, j, f, m.i), near = this.anchor(m.c, m.i, this.ride(m.c, m.i, c, i, me), j), L = this.far(m.c, m.i, j), d = from.distanceTo(near); if (d > L + 0.1) { me.pos.add(from.sub(near).multiplyScalar(1 - L / d)); this.taut = true; } });
+      for (const m of crew) where.delete(endKey(m.c, m.i));
+    }
+    for (const c of b.cables) {
+      const m = this.models.get(c.id)!.m, known = new Map<number, Pose>(), hand = mine?.id === c.id ? h!.end : -1; c.ends.forEach((_, i) => { const p = i === hand ? null : at(c, i); if (p) known.set(i, p); }); if (hand >= 0) known.set(hand, at(c, hand)!);
+      if (!known.size) known.set(0, this.lying(c, 0)); this.tow(c, known);
+      m.place(c.ends.map((_, i) => known.get(i)!), { len: c.kind === 'jumper' ? undefined : c.len, atten: c.atten, pieces: all.get(c.id)!, arc: c.kind === 'jumper' && hand < 0 && !!c.ends[0].at && !!c.ends[1].at });
     }
     return busy;
   }

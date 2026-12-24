@@ -2,7 +2,7 @@
 import { type Bench, type Cable, type GenChannel, type PointId, mated } from './types';
 import { type Deck, Emit, type SrcSpec, dc } from './emit';
 import { PARTS } from './parts';
-import { TERMINALS, connOf, groupOf, leadOf, leadPoint, shellOf } from './points';
+import { TERMINALS, connOf, contact, gripped, groupOf, leadOf, leadPoint, shellOf, wireOf, wirePoint } from './points';
 import { RANGE, batteryV, meterResistance } from './meterRanges';
 
 export class Nets {
@@ -25,8 +25,8 @@ export class Nets {
 }
 
 /** Conductors of a cable as pairs of electrical groups, probes excluded (they contain resistors). */
-export function cableLinks(c: Cable): [string, string][] {
-  const on = (i: number) => (mated(c.ends[i]) ? c.ends[i].at : null), a = on(0), b = on(1), g = on(2);
+export function cableLinks(c: Cable, held: Set<PointId> = new Set()): [string, string][] {
+  const a = contact(c, 0, held), b = contact(c, 1, held), g = contact(c, 2, held);
   const out: [string, string][] = [];
   if (c.broken) return out;
   if (c.kind === 'probe' || c.kind === 'bncclip') {
@@ -40,16 +40,17 @@ export function cableLinks(c: Cable): [string, string][] {
 }
 
 export function buildNets(b: Bench): Nets {
-  const n = new Nets();
+  const n = new Nets(), held = gripped(b);
   n.find('earth');
   for (const c of b.cables) {
     c.ends.forEach((e, i) => {
-      if (!mated(e)) return;
+      const me = wirePoint(c.id, i); if (!e.at && held.has(me)) n.touch(me); if (!mated(e)) return;
       n.touch(groupOf(e.at));
       if (connOf(c, i) === 'bnc') n.touch(shellOf(e.at));
       const l = leadOf(e.at), h = l && b.parts.find((p) => p.id === l.part)?.pins[l.pin]; if (h) n.union(e.at, groupOf(h)); // a clip on a leg is on the row the leg stands in
+      const w = wireOf(e.at), o = w && b.cables.find((x) => x.id === w.cable)?.ends[w.end]; if (mated(o ?? undefined)) n.union(e.at, groupOf(o!.at!)); // and one on a connector is on whatever that connector is on
     });
-    if (!b.sim.realistic) for (const [x, y] of cableLinks(c)) n.union(x, y);
+    if (!b.sim.realistic) for (const [x, y] of cableLinks(c, held)) n.union(x, y);
   }
   for (const p of b.parts) for (const h of p.pins) if (h) n.touch(groupOf(h));
   // ideal conductors: merge. Realistic conductors are resistors, added by buildDeck.
@@ -75,7 +76,7 @@ export const SRC = { p5: 0, n5: 1, pv: 2, nv: 3, fg: 4, ttl: 5, sw0: 6, pa: 22, 
 export const SUPPLY_LIMIT = 1.0, SUPPLY_R = 0.05;
 
 export function buildDeck(b: Bench, opts: { ac?: boolean } = {}): Deck {
-  const real = b.sim.realistic;
+  const real = b.sim.realistic, held = gripped(b);
   const nets = buildNets(b), e = new Emit(real);
   const names = new Map<string, string>([[nets.find('earth'), '0']]);
   const groups: Record<string, string> = { earth: '0' };
@@ -92,10 +93,10 @@ export function buildDeck(b: Bench, opts: { ac?: boolean } = {}): Deck {
   for (const g of [...nets.degree.keys()].sort()) node(g);
 
   // --- wires
-  if (real) for (const c of b.cables) cableLinks(c).forEach(([x, y], i) => { if (x !== y) e.R(`w_${c.id}_${i}`, node(x), node(y), c.kind === 'jumper' ? 0.03 : 0.08); });
+  if (real) for (const c of b.cables) cableLinks(c, held).forEach(([x, y], i) => { if (x !== y) e.R(`w_${c.id}_${i}`, node(x), node(y), c.kind === 'jumper' ? 0.03 : 0.08); });
   for (const c of b.cables) {
-    if (c.kind !== 'probe' || c.broken || !mated(c.ends[0]) || !mated(c.ends[1])) continue;
-    const bnc = at(c.ends[0].at), tip = at(c.ends[1].at), k = `pr_${c.id}`;
+    const from = contact(c, 0, held), on = contact(c, 1, held); if (c.kind !== 'probe' || c.broken || !from || !on) continue;
+    const bnc = at(from), tip = at(on), k = `pr_${c.id}`;
     if (c.atten === 1) { e.R(k, tip, bnc, 100); if (real) e.C(k, tip, '0', 90e-12); }
     else { e.R(k, tip, bnc, 9e6); if (real) e.C(k, tip, bnc, 20e-12 / 9); }
   }

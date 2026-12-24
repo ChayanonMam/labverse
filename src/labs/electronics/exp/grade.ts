@@ -2,7 +2,7 @@
 // private simulator instance with the user's own circuit, never looked up.
 import type { Bench, PointId } from '../core/types';
 import { PARTS, type Stat, fmt } from '../core/parts';
-import { groupOf, pointLabel } from '../core/points';
+import { contact, gripped, groupOf, pointLabel } from '../core/points';
 import { meterReading } from '../core/meterRanges';
 import type { EvalStep, Frame } from '../engine/protocol';
 import type { Row } from '../state/project';
@@ -18,9 +18,10 @@ export const isLive = (c: Check) => LIVE.has(c.k);
 
 /** the point touched by the signal end of the lead in `jack` */
 export function tipOf(b: Bench, jack: PointId): PointId | null {
+  const g = gripped(b);
   for (const c of b.cables) {
     const i = c.ends.findIndex((e) => e.at === jack); if (i < 0) continue;
-    const o = c.kind === 'probe' || c.kind === 'bncclip' ? c.ends[1].at : c.ends[1 - i]?.at; if (o) return o;
+    const o = contact(c, c.kind === 'probe' || c.kind === 'bncclip' ? 1 : 1 - i, g); if (o) return o;
   }
   return null;
 }
@@ -61,7 +62,7 @@ export class Judge {
         const direct = c.jack.startsWith('='), t = direct ? this.point(c.jack.slice(1)) : tipOf(b, c.jack); // "=point" asks about the point itself
         if (!t) return no(direct ? `ยังไม่ได้ต่อขา ${c.jack.split('.')[1]} ของ ${PARTS.get(c.jack.slice(2).split('.')[0])?.name ?? c.jack.slice(1)}` : `ยังไม่มีสายจาก ${pointLabel(c.jack)}`);
         const p = this.point(c.net); if (!p) return no(this.match()?.why ?? 'วงจรยังไม่ครบ');
-        const n = idealNets(b); return n.find(groupOf(t)) === n.find(groupOf(p)) ? yes : no(direct ? `ขา ${c.jack.split('.')[1]} ยังไม่ถึง${netName(c.net)}` : `สายจาก ${pointLabel(c.jack)} อยู่ที่ ${pointLabel(t)} ต้องแตะ${netName(c.net)}`);
+        const n = idealNets(b); return n.find(groupOf(t)) === n.find(groupOf(p)) ? yes : no(direct ? `ขา ${c.jack.split('.')[1]} ยังไม่ถึง${netName(c.net)}` : `สายจาก ${pointLabel(c.jack)} อยู่ที่ ${pointLabel(t, b)} ต้องแตะ${netName(c.net)}`);
       }
       case 'row': return this.rows.some((r) => r.key === c.key && r.source === 'sim' && r.value !== null) ? yes : no('ยังไม่ได้บันทึกค่านี้');
       default: return no('');

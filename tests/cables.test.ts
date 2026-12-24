@@ -1,6 +1,6 @@
 // A cable that never stops trembling redraws every shadow on every frame, so each one has to come to rest.
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { CableModel } from '../src/labs/electronics/scene/cables';
 import type { Solid } from '../src/labs/electronics/scene/rope';
 import type { Cable } from '../src/labs/electronics/core/types';
@@ -21,6 +21,10 @@ describe('cable bodies', () => {
   });
   it('moves again when an end is moved', () => {
     const m = new CableModel(cable('c', 'testlead', 2)); m.place([pose(-6, 2, 0), pose(6, 2, 0)]); steps(m); expect(m.step(ledge)).toBe(false); m.place([pose(-6, 2, 0), pose(9, 2, 4)]); expect(m.step(ledge)).toBe(true);
+  });
+  it('a body that has lost its shape is laid anew, and the loss is reported', () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {}); for (const [kind, n] of [['testlead', 2], ['probe', 3], ['bncclip', 3]] as const) { const m = new CableModel(cable('c', kind, n)); m.place([pose(-6, 2, 0), pose(6, 2, 3), pose(8, 2, 5)].slice(0, n)); m.ropes[0].x.fill(NaN); m.step(ledge); steps(m); expect(m.ropes.every((r) => Array.from(r.x).every(Number.isFinite)), kind).toBe(true); m.dispose(); }
+    expect(said).toHaveBeenCalled(); said.mockRestore();
   });
   // over an instrument: a box 9 cm high standing on the table
   const box = { x0: -22, x1: 14, z0: -3, z1: 24, top: 9 }, bench: Solid = (p, r) => {
